@@ -11,16 +11,15 @@ namespace
 {
 bool rawPressed = false;
 bool stablePressed = false;
-bool waitingForSecondTap = false;
-bool secondTapStarted = false;
 bool brightnessMode = false;
 uint32_t rawChangedAt = 0;
 uint32_t pressedAt = 0;
-uint32_t firstReleasedAt = 0;
+uint32_t lastPollAt = 0;
+uint32_t maximumPollGap = 0;
 
-static_assert(uiConfig::BUTTON_DEBOUNCE_MS < uiConfig::BUTTON_DOUBLE_CLICK_MS, "Invalid touch timing");
-static_assert(uiConfig::BUTTON_DOUBLE_CLICK_MS < uiConfig::BUTTON_LONG_PRESS_MS, "Invalid hold timing");
-static_assert(uiConfig::BUTTON_LONG_PRESS_MS < uiConfig::BUTTON_VERY_LONG_PRESS_MS, "Invalid hold timing");
+static_assert(uiConfig::BUTTON_DEBOUNCE_MS < uiConfig::BUTTON_LONG_PRESS_MS, "Invalid touch timing");
+static_assert(uiConfig::BUTTON_LONG_PRESS_MS <= uiConfig::BUTTON_BRIGHTNESS_MAX_MS, "Invalid hold timing");
+static_assert(uiConfig::BUTTON_BRIGHTNESS_MAX_MS < uiConfig::BUTTON_DEFAULT_SCREEN_MS, "Invalid hold timing");
 }
 
 void begin()
@@ -30,8 +29,8 @@ void begin()
     stablePressed = rawPressed;
     rawChangedAt = millis();
     pressedAt = rawChangedAt;
-    waitingForSecondTap = false;
-    secondTapStarted = false;
+    lastPollAt = rawChangedAt;
+    maximumPollGap = 0;
     brightnessMode = false;
 #if DEBUG_BUTTON
     Serial.print("[BUTTON] Initialized: GP4, active ");
@@ -44,6 +43,12 @@ void begin()
 Gesture update()
 {
     const uint32_t now = millis();
+    const uint32_t pollGap = now - lastPollAt;
+    lastPollAt = now;
+    if (pollGap > maximumPollGap)
+    {
+        maximumPollGap = pollGap;
+    }
     const bool currentRawPressed = digitalRead(hardware::TouchButton) == hardware::TouchActiveHigh;
 
     if (currentRawPressed != rawPressed)
@@ -57,27 +62,22 @@ Gesture update()
         stablePressed = rawPressed;
         if (stablePressed)
         {
-            pressedAt = now;
-            secondTapStarted = waitingForSecondTap &&
-                               rawChangedAt - firstReleasedAt <= uiConfig::BUTTON_DOUBLE_CLICK_MS;
+            // Czas mierzymy od pierwszej zaobserwowanej zmiany, przed debounce.
+            pressedAt = rawChangedAt;
+            maximumPollGap = 0;
 #if DEBUG_BUTTON
             Serial.println("[BUTTON] Pressed");
 #endif
-            if (waitingForSecondTap && !secondTapStarted)
-            {
-                waitingForSecondTap = false;
-#if DEBUG_BUTTON
-                Serial.println("[BUTTON] Single click");
-#endif
-                return Gesture::SingleTap;
-            }
         }
         else
         {
-            const uint32_t duration = now - pressedAt;
+            const uint32_t duration = rawChangedAt - pressedAt;
 #if DEBUG_BUTTON
             Serial.print("[BUTTON] Released, duration=");
             Serial.print(duration);
+            Serial.println(" ms");
+            Serial.print("[BUTTON] Maximum sampling gap during hold: ");
+            Serial.print(maximumPollGap);
             Serial.println(" ms");
 #endif
             if (brightnessMode)
@@ -91,47 +91,43 @@ Gesture update()
                 }
                 return Gesture::None;
             }
-            if (duration >= uiConfig::BUTTON_VERY_LONG_PRESS_MS)
-            {
-                waitingForSecondTap = false;
-                secondTapStarted = false;
-#if DEBUG_BUTTON
-                Serial.println("[BUTTON] Very long press");
-#endif
-                return Gesture::PinHold;
-            }
+#if DEBUG_ICONS
             if (duration >= uiConfig::BUTTON_LONG_PRESS_MS)
             {
-                waitingForSecondTap = false;
-                secondTapStarted = false;
+#if DEBUG_BUTTON
+                Serial.println("[BUTTON] Icon test pause/resume");
+#endif
+                return Gesture::BrightnessHold;
+            }
+#if DEBUG_BUTTON
+            Serial.println("[BUTTON] Icon test next");
+#endif
+            return Gesture::SingleTap;
+#else
+            if (duration >= uiConfig::BUTTON_DEFAULT_SCREEN_MS)
+            {
+#if DEBUG_BUTTON
+                Serial.println("[BUTTON] Default screen hold");
+#endif
+                return Gesture::SetDefaultHold;
+            }
+            if (duration >= uiConfig::BUTTON_LONG_PRESS_MS &&
+                duration <= uiConfig::BUTTON_BRIGHTNESS_MAX_MS)
+            {
 #if DEBUG_BUTTON
                 Serial.println("[BUTTON] Long press");
 #endif
                 return Gesture::BrightnessHold;
             }
-            if (secondTapStarted)
+            if (duration < uiConfig::BUTTON_LONG_PRESS_MS)
             {
-                waitingForSecondTap = false;
-                secondTapStarted = false;
 #if DEBUG_BUTTON
-                Serial.println("[BUTTON] Double click");
+                Serial.println("[BUTTON] Single click");
 #endif
-                return Gesture::DoubleTap;
+                return Gesture::SingleTap;
             }
-            waitingForSecondTap = true;
-            secondTapStarted = false;
-            firstReleasedAt = now;
-        }
-    }
-
-    if (waitingForSecondTap && !rawPressed && !stablePressed &&
-        now - firstReleasedAt > uiConfig::BUTTON_DOUBLE_CLICK_MS)
-    {
-        waitingForSecondTap = false;
-#if DEBUG_BUTTON
-        Serial.println("[BUTTON] Single click");
 #endif
-        return Gesture::SingleTap;
+        }
     }
 
     return Gesture::None;
@@ -140,8 +136,6 @@ Gesture update()
 void setBrightnessMode(bool enabled)
 {
     brightnessMode = enabled;
-    waitingForSecondTap = false;
-    secondTapStarted = false;
 }
 
 bool isPressed()

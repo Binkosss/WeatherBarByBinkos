@@ -27,53 +27,52 @@ Przycisk nie jest przełącznikiem bistabilnym. Wstępnie przyjąć aktywność 
 
 | Gest | Działanie |
 |---|---|
-| Pojedyncze krótkie dotknięcie | Następny ekran w zamkniętej pętli |
-| Podwójne krótkie dotknięcie | Powrót do Home po rozpoznaniu gestu |
-| Przytrzymanie przez 1000–2999 ms | Wejście w tryb regulacji jasności |
-| Przytrzymanie od 3000 ms | Przypięcie lub odpięcie ekranu |
-| Brak aktywności przez 60 s | Powrót do Home, jeżeli ekran nie jest przypięty |
+| Krótkie kliknięcie poniżej 1000 ms | Następny zaimplementowany ekran |
+| Przytrzymanie 1000–3000 ms | Wejście w tryb regulacji jasności |
+| Przytrzymanie powyżej 3000 i poniżej 5000 ms | Brak akcji |
+| Przytrzymanie od 5000 ms | Ustawienie aktualnego ekranu jako domyślnego |
+| Brak aktywności przez 60 s | Powrót do zapisanego ekranu domyślnego |
 
 ### Rozpoznawanie gestów
 
-- Debounce: 30 ms; okno podwójnego dotknięcia: 300 ms od zwolnienia pierwszego dotknięcia. Wszystkie czasy jako stałe konfiguracyjne.
-- Pojedyncze dotknięcie wykonać dopiero po upływie okna dwukliku; podwójne dotknięcie nie może wcześniej przełączyć ekranu.
+- Debounce: 30 ms. Nie rozpoznawać dwukliku; każdy krótki gest jest niezależnym kliknięciem.
 - Przytrzymania klasyfikować po zwolnieniu przycisku. Jeden gest wywołuje jedną akcję; przytrzymanie nie generuje kliknięcia.
 - Obsługę realizować nieblokująco przy użyciu `millis()`, z uwzględnieniem przepełnienia licznika. Żadnego `delay()` na potrzeby obsługi przycisku.
-- Pojedyncze i podwójne kliknięcie raportować także wtedy, gdy jedynym dostępnym ekranem jest Home. Nawigacja obejmuje wyłącznie zaimplementowane ekrany.
-- Przypięcie blokuje automatyczny powrót do Home, lecz pozwala na ręczną nawigację. Niewielka pastelowa kłódka wskazuje przypięcie. Stan przypięcia pozostaje tylko w RAM.
+- Kliknięcie raportować także wtedy, gdy jedynym dostępnym ekranem jest Pogoda. Nawigacja obejmuje wyłącznie zaimplementowane ekrany.
+- Czas mierzyć od pierwszego zaobserwowanego stanu przycisku do pierwszego zaobserwowanego zwolnienia. Diagnostyka pokazuje długość gestu i największą przerwę między odczytami GP4.
+- Identyfikator ekranu domyślnego przechowywać w EEPROM niezależnie od jasności; nieprawidłowy identyfikator oznacza ekran Pogoda. Zapis tylko po zmianie wartości. Potwierdzenie „Ustawiono ekran domyślny” pokazać przez 2 s.
 
 ### Jasność
 
-Po przytrzymaniu przez 1000–2999 ms wyświetla się minimalistyczny ekran BRIGHTNESS z procentem, paskiem poziomu i informacją o automatycznym zapisie. Krótkie kliknięcia zmieniają jasność cyklicznie: 10%, 25%, 50%, 75%, 100%. W tym trybie dwuklik oznacza dwa niezależne kliknięcia; pozostałe gesty są nieaktywne. Każde kliknięcie restartuje licznik bezczynności. Po 10 s bezczynności urządzenie zapisuje zmienioną wartość do emulowanego EEPROM i wraca do poprzedniego widoku. Podczas regulacji nie działa automatyczny powrót do Home. Domyślna jasność przy braku poprawnego zapisu: 75%. Jasność jest odczytywana przed wyświetleniem Home. Automatyczny tryb nocny wdrożyć później (wg wschodu/zachodu słońca); przed wdrożeniem ustalić priorytet ręcznej regulacji i trybu automatycznego.
+Po przytrzymaniu przez 1000–3000 ms wyświetla się minimalistyczny ekran „Jasność ekranu” z procentem, paskiem poziomu i informacją o automatycznym zapisie. Krótkie kliknięcia zmieniają jasność cyklicznie: 10%, 25%, 50%, 75%, 100%. Każde kliknięcie restartuje licznik bezczynności. Po 10 s bezczynności urządzenie zapisuje zmienioną wartość do emulowanego EEPROM i wraca do poprzedniego widoku. Podczas regulacji nie działa automatyczny powrót do ekranu domyślnego. Domyślna jasność przy braku poprawnego zapisu: 75%. Jasność jest odczytywana przed wyświetleniem ekranu Pogoda. Automatyczny tryb nocny wdrożyć później (wg wschodu/zachodu słońca); przed wdrożeniem ustalić priorytet ręcznej regulacji i trybu automatycznego.
 
 ## 4. Nawigacja i ekrany
 
 ```text
-START → HOME
-          ↓ tap
-        HOURLY
-          ↓ tap
-        TEMPERATURE
-          ↓ tap
-        PRECIPITATION
-          ↓ tap
-        CLOUD LAYERS
-          ↓ tap
-        DAILY
-          ↓ tap
-        WIND
-          ↓ tap
-        DETAILS
-          ↓ tap
-         HOME
+START → POGODA
+          ↓ kliknięcie
+        PROGNOZA GODZINOWA
+          ↓ kliknięcie
+        TEMPERATURA
+          ↓ kliknięcie
+        OPADY
+          ↓ kliknięcie
+        ZACHMURZENIE
+          ↓ kliknięcie
+        PROGNOZA 5-DNIOWA
+          ↓ kliknięcie
+        WIATR
+          ↓ kliknięcie
+        SZCZEGÓŁY
+          ↓ kliknięcie
+        POGODA
 
-Z każdego widoku: double tap → HOME
-Bez aktywności 60 s → HOME (jeśli ekran nie jest przypięty)
+Bezczynność 60 s → zapisany ekran domyślny
 ```
 
-Brak automatycznej rotacji ekranów. Urządzenie po uruchomieniu pokazuje Home, także przed uzyskaniem danych sieciowych. Ekrany szczegółowe są dostępne wyłącznie na żądanie.
+Brak automatycznej rotacji ekranów. Urządzenie po uruchomieniu pokazuje zapisany ekran domyślny, także przed uzyskaniem danych sieciowych. Obecnie zaimplementowany jest tylko ekran Pogoda; kolejne nazwy w schemacie oznaczają planowane widoki.
 
-### 01 — Home (widok domyślny)
+### 01 — Pogoda (widok początkowy)
 
 - Po lewej: godzina HH:MM, mała data i miejscowość.
 - Środek: duża ikona aktualnej pogody oraz aktualna temperatura z jednym miejscem po przecinku.
@@ -82,31 +81,31 @@ Brak automatycznej rotacji ekranów. Urządzenie po uruchomieniu pokazuje Home, 
 - Proponowany podział szerokości: 0–79 px czas i miejscowość, 80–201 px ikona i temperatura, 202–283 px wskaźniki pomocnicze. To punkt wyjścia do dostrojenia na fizycznym LCD.
 - Temperatura i godzina są najważniejsze. Nie dodawać stale wyświetlanych tytułów, zbędnych ramek ani sekund zegara.
 
-### 02 — Hourly
+### 02 — Prognoza godzinowa
 
 Sześć równych kolumn (ok. 47 px każda). Każda zawiera godzinę, ikonę pogody, temperaturę i prawdopodobieństwo opadów. Pierwsza kolumna odpowiada najbliższej pełnej godzinie w przyszłości; nie prezentować przeszłych godzin jako przyszłej prognozy. Separatory bardzo subtelne. Bez dużego nagłówka zabierającego miejsce.
 
-### 03 — Temperature
+### 03 — Temperatura
 
 Wykres temperatury w następnych 24 h. Po lewej kompaktowy opis i min./maks. z prezentowanego przedziału. Po prawej linia z delikatnym wypełnieniem, 24 punkty i subtelna siatka; etykiety godzin co 3–4 h. Zachować rzeczywiste wartości ujemne, uwzględniać 0°C, jeżeli mieści się w zakresie. Nie używać interpolacji tworzącej sztuczne ekstremum. Przy stałej temperaturze zapewnić niezerowy zakres osi Y.
 
-### 04 — Precipitation
+### 04 — Opady
 
 Wykres słupkowy prawdopodobieństwa opadów na 24 h (24 słupki, zakres osi Y 0–100%). Po lewej maksimum z przedziału. Etykiety czasu wspólne stylistycznie z Temperature. Jednoznacznie oznaczać procenty; nie mylić prawdopodobieństwa z ilością opadów w mm.
 
-### 05 — Cloud Layers
+### 05 — Zachmurzenie
 
 Miniaturowy meteogram inspirowany ICM Meteo, z trzema niezależnymi rzędami zachmurzenia (wysokie, średnie, niskie) na kolejne 24 h. Każdy rząd składa się z 24 segmentów, po jednym na godzinę. Intensywność pastelowego koloru rośnie proporcjonalnie do zachmurzenia 0–100%; 0% oznacza prawie czarne tło, 100% jasny kolor warstwy. Brak danych oznaczać inaczej niż 0% (np. cienkim krzyżykiem). Wspólna oś czasu, czytelne skrócone etykiety warstw. Bez sumowania procentów trzech warstw. Dane pochodzą z Open-Meteo, nie z ICM; grafika jest inspiracją, nie identyczną prognozą.
 
-### 06 — Daily
+### 06 — Prognoza 5-dniowa
 
 Pięć równych kolumn (ok. 56 px każda). Dzień tygodnia i data, ikona prognozy, minimalna i maksymalna temperatura. Uwzględnić bieżący dzień i kolejne cztery dni zgodnie z obecnym API. Dzień wyznaczać z rzeczywistej daty lokalnej; nie kopiować dat z grafiki referencyjnej.
 
-### 07 — Wind
+### 07 — Wiatr
 
 Po lewej aktualna prędkość w km/h oraz kierunek (skrót kompasowy lub stopnie). Po prawej wykres godzinowej prędkości wiatru na 24 h, subtelna miętowa linia i wypełnienie. Kierunek meteorologiczny oznacza kierunek, z którego wieje wiatr. Bez sztucznych danych.
 
-### 08 — Details
+### 08 — Szczegóły
 
 Cztery zbliżone wielkością sekcje: wilgotność (%), ciśnienie (hPa), wschód (HH:MM), zachód (HH:MM). Dla ciśnienia zastosować ciśnienie zredukowane do poziomu morza (`pressure_msl`) i jednoznacznie je opisać, np. MSL. Wartości w jednej hierarchii typograficznej z małymi ikonami. Nie wyświetlać zbędnych opisów kosztem czytelności.
 
@@ -141,16 +140,16 @@ Dane do dodania w odpowiednim etapie:
 
 | Widok | Dodatkowe pola Open-Meteo |
 |---|---|
-| Cloud Layers | `hourly=cloud_cover_low,cloud_cover_mid,cloud_cover_high` |
-| Wind | `hourly=wind_speed_10m` |
-| Details | `current=pressure_msl` |
-| Home / ikony nocne (opcjonalnie) | `current=is_day`, opcjonalnie `hourly=is_day` |
+| Zachmurzenie | `hourly=cloud_cover_low,cloud_cover_mid,cloud_cover_high` |
+| Wiatr | `hourly=wind_speed_10m` |
+| Szczegóły | `current=pressure_msl` |
+| Pogoda / ikony nocne (opcjonalnie) | `current=is_day`, opcjonalnie `hourly=is_day` |
 
 Pola dodawać do istniejącej listy parametrów API, nie zastępować dotychczas pobieranych danych. Zachować godzinowe znaczniki czasu, właściwą strefę Europe/Warsaw i zgodność indeksów wszystkich serii. Rozszerzenie JSON zweryfikować względem istniejącego limitu odpowiedzi i pamięci RAM. Nie pobierać dodatkowych danych dla funkcji jeszcze nieimplementowanych bez uzasadnienia.
 
-- Start: Home z placeholderami `--` dla nieznanych wartości. Nie wyświetlać 0°C lub 0% jako zastępnika braku danych.
+- Start: Pogoda z placeholderami `--` dla nieznanych wartości. Nie wyświetlać 0°C lub 0% jako zastępnika braku danych.
 - Brak NTP: `--:--` do uzyskania wiarygodnego czasu.
-- Błąd API lub brak Wi-Fi: zachować ostatnią poprawną prognozę i pokazać dyskretny wskaźnik nieaktualnych danych / połączenia. Nie zastępować danych ekranem błędu.
+- Błąd API lub brak Wi-Fi: zachować ostatnią poprawną prognozę. Stan połączenia i aktualność danych są niezależne. Pojedynczy błąd nie oznacza danych jako nieaktualnych; wskaźnik „Nieaktualne” pojawia się po 60 min od ostatniego poprawnego pobrania. Nie zastępować danych ekranem błędu.
 - Wykresy korzystają z rzeczywistych znaczników czasu; nie przesuwać starych danych tak, jakby były nową prognozą.
 - Po odzyskaniu połączenia aktualizować dane automatycznie zgodnie z istniejącą logiką. Nie wykonywać nowego zapytania przy każdym przełączeniu ekranu.
 - Domyślna aktualizacja pogody: zgodnie z obecnym firmware (15 min); zegar odświeżać przy zmianie minuty.
@@ -171,9 +170,9 @@ Dokument definiuje docelowe GUI, ale nie jest poleceniem implementacji wszystkic
 
 | Etap | Zakres | Kryterium odbioru |
 |---|---|---|
-| GUI-1 | Home, wspólna paleta, podstawowe ikony i obsługa GP4, nawigacja | Home czytelny na LCD, gesty rozpoznawane bez konfliktów, działają Wi-Fi/NTP/API |
+| GUI-1 | Pogoda, wspólna paleta, podstawowe ikony i obsługa GP4, nawigacja | Ekran Pogoda czytelny na LCD, gesty rozpoznawane bez konfliktów, działają Wi-Fi/NTP/API |
 | GUI-2 | Hourly, Temperature, Precipitation, Daily | Poprawne wartości i osie czasu, pełne dopasowanie do LCD |
-| GUI-3 | Cloud Layers, Wind, Details; rozszerzenie API | Rzeczywiste dane nowych pól, czytelne wykresy, poprawna obsługa braku danych |
+| GUI-3 | Zachmurzenie, Wiatr, Szczegóły; rozszerzenie API | Rzeczywiste dane nowych pól, czytelne wykresy, poprawna obsługa braku danych |
 | GUI-4 | Dopieszczenie jasności, tryb nocny, opcjonalne animacje, stany offline | Spokojny wygląd, brak migotania, przewidywalne sterowanie |
 | GUI-5 | Test długotrwały i końcowy odbiór sprzętowy | Stabilność aktualizacji, reconnect, brak zawieszeń i regresji |
 

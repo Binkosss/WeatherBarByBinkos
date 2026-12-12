@@ -2,6 +2,7 @@
 
 #include <Arduino_GFX_Library.h>
 #include "button_manager.h"
+#include "debug_config.h"
 
 namespace uiPalette
 {
@@ -27,14 +28,21 @@ constexpr uint16_t SEPARATOR = rgb565(0x25, 0x2D, 0x38);
 namespace gui
 {
 void drawText(Arduino_GFX &display, int16_t x, int16_t y, const char *text,
-              uint8_t size, uint16_t color);
+              uint8_t size, uint16_t color, uint8_t advance = 6);
 void drawSeparator(Arduino_GFX &display, int16_t x, int16_t y, int16_t height);
 void drawWeatherIcon(Arduino_GFX &display, int16_t x, int16_t y,
                      uint8_t weatherCode, bool isDay);
 
 void begin(Arduino_GFX &display);
 void setBrightnessPercent(uint8_t percent);
+void setDefaultView(uint8_t viewId);
+uint8_t defaultView();
+void showDefaultViewSaved();
 bool handleGesture(buttonManager::Gesture gesture);
 bool update(bool wifiConnected, bool timeSynchronized);
 uint8_t brightnessPercent();
+#if DEBUG_ICONS
+void handleIconTestGesture(buttonManager::Gesture gesture);
+void updateIconTest();
+#endif
 }

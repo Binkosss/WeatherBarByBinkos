@@ -1,11 +1,9 @@
 #include <Arduino.h>
 #include <Arduino_GFX_Library.h>
-
 #include "button_manager.h"
 #include "debug_config.h"
 #include "gui.h"
 #include "hardware_config.h"
-#include "settings_manager.h"
 #include "time_manager.h"
 #include "weather_manager.h"
 #include "wifi_manager.h"
@@ -33,7 +31,6 @@ void setup()
     analogWriteFreq(hardware::BacklightPwmFrequency);
     analogWriteRange(255);
     setBrightness(0);
-    gui::setBrightnessPercent(settingsManager::begin());
 
     if (!display.begin(hardware::SpiFrequency))
     {
@@ -56,8 +53,10 @@ void setup()
     displayReady = true;
     gui::begin(display);
     buttonManager::begin();
+#if !DEBUG_ICONS
     wifiManager::begin();
     timeManager::begin();
+#endif
 #if DEBUG_SYSTEM
     Serial.println("[SYSTEM] WeatherBar ready");
 #endif
@@ -70,6 +69,10 @@ void loop()
         return;
     }
 
+#if DEBUG_ICONS
+    gui::handleIconTestGesture(buttonManager::update());
+    gui::updateIconTest();
+#else
 #if DEBUG_PERFORMANCE
     static uint32_t lastLoopStartedAt = 0;
     static uint32_t reportStartedAt = 0;
@@ -105,14 +108,17 @@ void loop()
     if (gui::handleGesture(gesture))
     {
         setBrightness(gui::brightnessPercent());
+#if DEBUG_BUTTON
+        Serial.print("[BUTTON] Brightness: ");
+        Serial.print(gui::brightnessPercent());
+        Serial.println('%');
+#endif
     }
 
     wifiManager::update();
     const bool wifiConnected = wifiManager::isConnected();
     timeManager::update(wifiConnected);
     weatherManager::update(wifiConnected, timeManager::isSynchronized());
-    if (gui::update(wifiConnected, timeManager::isSynchronized()))
-    {
-        settingsManager::saveBrightness(gui::brightnessPercent());
-    }
+    gui::update(wifiConnected, timeManager::isSynchronized());
+#endif
 }

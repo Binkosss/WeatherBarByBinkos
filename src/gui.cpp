@@ -13,18 +13,18 @@ namespace gui
 namespace
 {
 constexpr uint8_t HOME_VIEW = 0;
-constexpr uint8_t VIEW_COUNT = 1;
 constexpr int16_t CLOCK_X = 9;
 constexpr int16_t CLOCK_Y = 23;
 constexpr int16_t CLOCK_CELL_WIDTH = 16;
 constexpr int16_t CLOCK_CELL_HEIGHT = 24;
-constexpr const char *WEEKDAYS[] = {"Nd", "Pn", "Wt", "Sr", "Cz", "Pt", "So"};
+constexpr const char *WEEKDAYS[] = {"Nd", "Pn", "Wt", "Śr", "Cz", "Pt", "So"};
 
 Arduino_GFX *screen = nullptr;
 uint8_t currentView = HOME_VIEW;
+uint8_t defaultViewId = HOME_VIEW;
 uint8_t brightnessIndex = 0;
 bool brightnessMode = false;
-bool screenPinned = false;
+bool defaultMessageVisible = false;
 Arduino_Canvas clockCanvas(CLOCK_CELL_WIDTH, CLOCK_CELL_HEIGHT, nullptr);
 bool clockCanvasReady = false;
 char displayedClock[6] = "";
@@ -34,9 +34,55 @@ bool lastStale = false;
 bool lastHadWeather = false;
 bool lastWasDay = true;
 uint32_t brightnessLastInteractionAt = 0;
+uint32_t defaultMessageStartedAt = 0;
 uint32_t lastInteractionAt = 0;
 uint32_t lastWeatherRevision = 0;
 time_t lastDisplayedMinute = -1;
+
+#if DEBUG_ICONS
+constexpr uint32_t ICON_TEST_INTERVAL_MS = 3000;
+struct IconTestCase
+{
+    uint8_t weatherCode;
+    const char *name;
+};
+
+constexpr IconTestCase ICON_TEST_CASES[] = {
+    {0, "Bezchmurnie"},
+    {1, "Prawie bezchmurnie"},
+    {2, "Częściowe zachmurzenie"},
+    {3, "Pochmurno"},
+    {45, "Mgła"},
+    {48, "Mgła z szadzią"},
+    {51, "Lekka mżawka"},
+    {53, "Umiarkowana mżawka"},
+    {55, "Silna mżawka"},
+    {56, "Marznąca mżawka"},
+    {57, "Silna marznąca mżawka"},
+    {61, "Lekki deszcz"},
+    {63, "Umiarkowany deszcz"},
+    {65, "Silny deszcz"},
+    {66, "Marznący deszcz"},
+    {67, "Silny marznący deszcz"},
+    {71, "Lekki śnieg"},
+    {73, "Umiarkowany śnieg"},
+    {75, "Silny śnieg"},
+    {77, "Ziarna śnieżne"},
+    {80, "Lekki przelotny deszcz"},
+    {81, "Przelotny deszcz"},
+    {82, "Silny przelotny deszcz"},
+    {85, "Lekki przelotny śnieg"},
+    {86, "Silny przelotny śnieg"},
+    {95, "Burza"},
+    {96, "Burza z lekkim gradem"},
+    {99, "Burza z silnym gradem"},
+    {255, "Nieznany kod"}
+};
+constexpr uint8_t ICON_TEST_COUNT = sizeof(ICON_TEST_CASES) / sizeof(ICON_TEST_CASES[0]) * 2;
+uint8_t iconTestIndex = 0;
+uint32_t iconShownAt = 0;
+bool iconTestPaused = false;
+#endif
 
 void drawSun(Arduino_GFX &display, int16_t x, int16_t y)
 {
@@ -90,16 +136,6 @@ void invalidateRenderedHome()
     displayedDate[0] = '\0';
 }
 
-void drawPinIndicator()
-{
-    screen->fillRect(82, 2, 14, 14, uiPalette::BACKGROUND);
-    if (screenPinned)
-    {
-        screen->drawRoundRect(87, 3, 5, 7, 2, uiPalette::HIGH_CLOUD);
-        screen->fillRoundRect(85, 8, 9, 6, 2, uiPalette::HIGH_CLOUD);
-    }
-}
-
 void drawClockCell(uint8_t index, char digit)
 {
     clockCanvas.fillScreen(uiPalette::BACKGROUND);
@@ -140,7 +176,6 @@ void drawClock(bool timeSynchronized)
     {
         screen->fillRect(0, 0, 98, 20, uiPalette::BACKGROUND);
         drawText(*screen, 4, 7, date, 1, uiPalette::SECONDARY);
-        drawPinIndicator();
         strcpy(displayedDate, date);
     }
 
@@ -172,7 +207,7 @@ void drawCenter(bool hasWeather, const weatherManager::CurrentWeather &weather)
     {
         drawWeatherIcon(*screen, 102, 22, 255, true);
         drawText(*screen, 145, 24, "--", 2, uiPalette::PRIMARY);
-        drawText(*screen, 145, 52, "Odcz.", 1, uiPalette::SECONDARY);
+        drawText(*screen, 143, 52, "Odczuwalna", 1, uiPalette::SECONDARY, 5);
         drawText(*screen, 145, 63, "-- C", 1, uiPalette::COLD);
         return;
     }
@@ -199,7 +234,7 @@ void drawCenter(bool hasWeather, const weatherManager::CurrentWeather &weather)
 
     char apparentTemperature[12];
     dtostrf(weather.apparentTemperature, 0, 1, apparentTemperature);
-    drawText(*screen, 143, 52, "Odcz.", 1, uiPalette::SECONDARY);
+    drawText(*screen, 143, 52, "Odczuwalna", 1, uiPalette::SECONDARY, 5);
     drawText(*screen, 143, 63, apparentTemperature, 1, uiPalette::COLD);
     const int16_t apparentWidth = strlen(apparentTemperature) * 6;
     if (143 + apparentWidth + 8 < 202)
@@ -215,15 +250,15 @@ void drawRight(bool wifiConnected, bool hasWeather, bool stale,
 
     if (!wifiConnected)
     {
-        drawText(*screen, 263, 0, "OFF", 1, uiPalette::SECONDARY);
+        drawText(*screen, 207, 0, "Brak połączenia", 1, uiPalette::SECONDARY, 5);
     }
     else if (!hasWeather)
     {
-        drawText(*screen, 257, 0, "BRAK", 1, uiPalette::SECONDARY);
+        drawText(*screen, 224, 0, "Pobieranie", 1, uiPalette::SECONDARY);
     }
     else if (stale)
     {
-        drawText(*screen, 251, 0, "STARE", 1, uiPalette::SECONDARY);
+        drawText(*screen, 218, 0, "Nieaktualne", 1, uiPalette::SECONDARY);
     }
 
     drawDrop(*screen, 208, 12, uiPalette::COLD);
@@ -301,19 +336,137 @@ void drawBrightnessScreen()
 {
     invalidateRenderedHome();
     screen->fillScreen(uiPalette::BACKGROUND);
-    drawText(*screen, 110, 7, "BRIGHTNESS", 1, uiPalette::SECONDARY);
+    drawText(*screen, 100, 7, "Jasność ekranu", 1, uiPalette::SECONDARY);
     drawBrightnessLevel();
-    drawText(*screen, 89, 68, "AUTO SAVE AFTER 10S", 1, uiPalette::SECONDARY);
+    drawText(*screen, 103, 68, "Zapis po 10 s", 1, uiPalette::SECONDARY);
 }
+
+void drawDefaultMessage()
+{
+    screen->fillRect(20, 52, 244, 22, uiPalette::BACKGROUND);
+    screen->drawRoundRect(20, 52, 244, 22, 4, uiPalette::SEPARATOR);
+    drawText(*screen, 67, 59, "Ustawiono ekran domyślny", 1, uiPalette::HIGH_CLOUD);
+}
+
+#if DEBUG_ICONS
+void drawIconTestScreen()
+{
+    // Dwa kolejne testy używają tego samego kodu WMO: najpierw dzień, potem noc.
+    const IconTestCase &testCase = ICON_TEST_CASES[iconTestIndex / 2];
+    const bool isDay = (iconTestIndex % 2) == 0;
+    const char *variant = "Noc";
+    if (isDay)
+    {
+        variant = "Dzień";
+    }
+    screen->fillScreen(uiPalette::BACKGROUND);
+    drawWeatherIcon(*screen, 9, 20, testCase.weatherCode, isDay);
+    drawText(*screen, 65, 10, testCase.name, 1, uiPalette::PRIMARY);
+
+    char details[24];
+    snprintf(details, sizeof(details), "WMO %u | %s",
+             static_cast<unsigned>(testCase.weatherCode), variant);
+    drawText(*screen, 65, 29, details, 1, uiPalette::SECONDARY);
+    snprintf(details, sizeof(details), "Ikona %u/%u",
+             static_cast<unsigned>(iconTestIndex + 1), static_cast<unsigned>(ICON_TEST_COUNT));
+    drawText(*screen, 65, 47, details, 1, uiPalette::HIGH_CLOUD);
+    if (iconTestPaused)
+    {
+        drawText(*screen, 65, 63, "Pauza", 1, uiPalette::SUN);
+    }
+
+    iconShownAt = millis();
+    Serial.print("[ICONS] ");
+    Serial.print(iconTestIndex + 1);
+    Serial.print('/');
+    Serial.print(ICON_TEST_COUNT);
+    Serial.print(" WMO=");
+    Serial.print(testCase.weatherCode);
+    Serial.print(' ');
+    Serial.print(variant);
+    Serial.print(' ');
+    Serial.println(testCase.name);
+}
+
+void advanceIconTest()
+{
+    iconTestIndex = (iconTestIndex + 1) % ICON_TEST_COUNT;
+    drawIconTestScreen();
+}
+#endif
 }
 
 void drawText(Arduino_GFX &display, int16_t x, int16_t y, const char *text,
-              uint8_t size, uint16_t color)
+              uint8_t size, uint16_t color, uint8_t advance)
 {
     display.setTextSize(size);
     display.setTextColor(color);
-    display.setCursor(x, y);
-    display.print(text);
+    int16_t letterX = x;
+    for (const uint8_t *cursor = reinterpret_cast<const uint8_t *>(text); *cursor != 0; cursor++)
+    {
+        uint16_t code = *cursor;
+        if ((*cursor & 0xE0) == 0xC0 && cursor[1] != 0)
+        {
+            code = ((*cursor & 0x1F) << 6) | (cursor[1] & 0x3F);
+            cursor++;
+        }
+
+        char glyph = '?';
+        char accent = 0;
+        if (code < 128)
+        {
+            glyph = static_cast<char>(code);
+        }
+        else
+        {
+            // Wbudowany font nie zawiera polskich liter, więc dorysowujemy znaki diakrytyczne.
+            switch (code)
+            {
+            case 0x104: glyph = 'A'; accent = 'o'; break;
+            case 0x105: glyph = 'a'; accent = 'o'; break;
+            case 0x106: glyph = 'C'; accent = 'a'; break;
+            case 0x107: glyph = 'c'; accent = 'a'; break;
+            case 0x118: glyph = 'E'; accent = 'o'; break;
+            case 0x119: glyph = 'e'; accent = 'o'; break;
+            case 0x141: glyph = 'L'; accent = 'l'; break;
+            case 0x142: glyph = 'l'; accent = 'l'; break;
+            case 0x143: glyph = 'N'; accent = 'a'; break;
+            case 0x144: glyph = 'n'; accent = 'a'; break;
+            case 0xD3: glyph = 'O'; accent = 'a'; break;
+            case 0xF3: glyph = 'o'; accent = 'a'; break;
+            case 0x15A: glyph = 'S'; accent = 'a'; break;
+            case 0x15B: glyph = 's'; accent = 'a'; break;
+            case 0x179: glyph = 'Z'; accent = 'a'; break;
+            case 0x17A: glyph = 'z'; accent = 'a'; break;
+            case 0x17B: glyph = 'Z'; accent = 'd'; break;
+            case 0x17C: glyph = 'z'; accent = 'd'; break;
+            default: break;
+            }
+        }
+
+        display.setCursor(letterX, y);
+        display.write(glyph);
+        if (accent == 'a')
+        {
+            display.drawLine(letterX + 3 * size, y - size,
+                             letterX + 4 * size, y - 2 * size, color);
+        }
+        else if (accent == 'o')
+        {
+            display.drawLine(letterX + 3 * size, y + 7 * size,
+                             letterX + 4 * size, y + 8 * size, color);
+        }
+        else if (accent == 'l')
+        {
+            display.drawLine(letterX + size, y + 4 * size,
+                             letterX + 4 * size, y + 2 * size, color);
+        }
+        else if (accent == 'd')
+        {
+            display.fillRect(letterX + 3 * size, y - 2 * size, size, size, color);
+        }
+        letterX += advance * size;
+    }
 }
 
 void drawSeparator(Arduino_GFX &display, int16_t x, int16_t y, int16_t height)
@@ -401,6 +554,7 @@ void drawWeatherIcon(Arduino_GFX &display, int16_t x, int16_t y,
 void begin(Arduino_GFX &display)
 {
     screen = &display;
+    currentView = defaultViewId;
     screen->setTextWrap(false);
     clockCanvasReady = clockCanvas.begin() && clockCanvas.getFramebuffer() != nullptr;
     if (!clockCanvasReady)
@@ -410,11 +564,38 @@ void begin(Arduino_GFX &display)
 #endif
     }
     lastInteractionAt = millis();
+#if DEBUG_ICONS
+    drawIconTestScreen();
+#else
     drawHome(false, false);
 #if DEBUG_GUI
     Serial.println("[GUI] Home ready");
 #endif
+#endif
 }
+
+#if DEBUG_ICONS
+void handleIconTestGesture(buttonManager::Gesture gesture)
+{
+    if (gesture == buttonManager::Gesture::SingleTap)
+    {
+        advanceIconTest();
+    }
+    else if (gesture == buttonManager::Gesture::BrightnessHold)
+    {
+        iconTestPaused = !iconTestPaused;
+        drawIconTestScreen();
+    }
+}
+
+void updateIconTest()
+{
+    if (!iconTestPaused && millis() - iconShownAt >= ICON_TEST_INTERVAL_MS)
+    {
+        advanceIconTest();
+    }
+}
+#endif
 
 void setBrightnessPercent(uint8_t percent)
 {
@@ -426,6 +607,26 @@ void setBrightnessPercent(uint8_t percent)
             return;
         }
     }
+}
+
+void setDefaultView(uint8_t viewId)
+{
+    if (viewId < uiConfig::VIEW_COUNT)
+    {
+        defaultViewId = viewId;
+    }
+}
+
+uint8_t defaultView()
+{
+    return defaultViewId;
+}
+
+void showDefaultViewSaved()
+{
+    defaultMessageVisible = true;
+    defaultMessageStartedAt = millis();
+    drawDefaultMessage();
 }
 
 bool handleGesture(buttonManager::Gesture gesture)
@@ -455,26 +656,17 @@ bool handleGesture(buttonManager::Gesture gesture)
     lastInteractionAt = millis();
     if (gesture == buttonManager::Gesture::SingleTap)
     {
-        const uint8_t nextView = (currentView + 1) % VIEW_COUNT;
+        const uint8_t nextView = (currentView + 1) % uiConfig::VIEW_COUNT;
         if (nextView != currentView)
         {
-            screenPinned = false;
             currentView = nextView;
-            drawHome(lastWifiConnected, lastDisplayedMinute >= 0);
-        }
-    }
-    else if (gesture == buttonManager::Gesture::DoubleTap)
-    {
-        if (currentView != HOME_VIEW)
-        {
-            screenPinned = false;
-            currentView = HOME_VIEW;
             drawHome(lastWifiConnected, lastDisplayedMinute >= 0);
         }
     }
     else if (gesture == buttonManager::Gesture::BrightnessHold)
     {
         brightnessMode = true;
+        defaultMessageVisible = false;
         brightnessLastInteractionAt = millis();
         buttonManager::setBrightnessMode(true);
         drawBrightnessScreen();
@@ -482,20 +674,9 @@ bool handleGesture(buttonManager::Gesture gesture)
         Serial.println("[SETTINGS] Brightness mode entered");
 #endif
     }
-    else if (gesture == buttonManager::Gesture::PinHold)
+    else if (gesture == buttonManager::Gesture::SetDefaultHold)
     {
-        screenPinned = !screenPinned;
-        drawPinIndicator();
-#if DEBUG_BUTTON
-        if (screenPinned)
-        {
-            Serial.println("[BUTTON] Screen pinned");
-        }
-        else
-        {
-            Serial.println("[BUTTON] Screen unpinned");
-        }
-#endif
+        defaultViewId = currentView;
     }
 
     return false;
@@ -522,10 +703,23 @@ bool update(bool wifiConnected, bool timeSynchronized)
         return false;
     }
 
-    if (currentView != HOME_VIEW && !screenPinned &&
+    if (defaultMessageVisible)
+    {
+        if (now - defaultMessageStartedAt >= uiConfig::DEFAULT_SCREEN_MESSAGE_MS)
+        {
+            defaultMessageVisible = false;
+            drawHome(wifiConnected, timeSynchronized);
+        }
+        else
+        {
+            return false;
+        }
+    }
+
+    if (currentView != defaultViewId &&
         now - lastInteractionAt >= uiConfig::HOME_TIMEOUT_MS)
     {
-        currentView = HOME_VIEW;
+        currentView = defaultViewId;
         drawHome(wifiConnected, timeSynchronized);
     }
 

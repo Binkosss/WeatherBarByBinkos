@@ -6,9 +6,8 @@ enum class Gesture
 {
     None,
     SingleTap,
-    DoubleTap,
     BrightnessHold,
-    PinHold
+    SetDefaultHold
 };
 
 void begin();

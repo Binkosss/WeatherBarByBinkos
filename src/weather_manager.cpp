@@ -54,31 +54,44 @@ WeatherData lastWeather;
 bool hasWeather = false;
 bool wasConnected = false;
 uint32_t lastAttemptAt = 0;
+bool hasAttempted = false;
 uint32_t lastSuccessAt = 0;
 bool lastAttemptFailed = false;
 uint32_t dataRevision = 0;
+uint32_t attemptCount = 0;
+uint32_t consecutiveFailures = 0;
+bool lastReportedStale = false;
 
-struct LimitedResponse : Print
+struct LimitedResponse
 {
     char bytes[weatherConfig::MAX_JSON_BYTES];
     size_t bytesReceived = 0;
     bool tooLarge = false;
-
-    size_t write(uint8_t byte) override
-    {
-        if (bytesReceived >= sizeof(bytes))
-        {
-            tooLarge = true;
-            return 0;
-        }
-
-        bytes[bytesReceived] = byte;
-        bytesReceived++;
-        return 1;
-    }
 };
 
 LimitedResponse response;
+
+bool staleAt(uint32_t now)
+{
+    return hasWeather && now - lastSuccessAt >= weatherConfig::WEATHER_STALE_AFTER_MS;
+}
+
+void reportStaleTransition(uint32_t now)
+{
+    const bool stale = staleAt(now);
+    if (stale == lastReportedStale)
+    {
+        return;
+    }
+    lastReportedStale = stale;
+#if DEBUG_WEATHER
+    Serial.print("Weather freshness: ");
+    Serial.print(stale ? "stale" : "current");
+    Serial.print(", age: ");
+    Serial.print((now - lastSuccessAt) / 1000);
+    Serial.println(" s (age threshold)");
+#endif
+}
 
 bool readNumber(JsonVariantConst value, float &number)
 {
@@ -323,8 +336,17 @@ bool fetchWeather(WeatherData &candidate)
         return false;
     }
 
-    // Domyślne 15 s na TLS jest potrzebne Pico W; odczyt danych nadal ma timeout 5 s.
+#if DEBUG_PERFORMANCE
+    Serial.print("[PERF] Free heap before HTTPS: ");
+    Serial.println(rp2040.getFreeHeap());
+    const uint32_t requestStartedAt = millis();
+#endif
     const int statusCode = http.GET();
+#if DEBUG_PERFORMANCE
+    Serial.print("[PERF] HTTP GET including DNS/TCP/TLS: ");
+    Serial.print(millis() - requestStartedAt);
+    Serial.println(" ms");
+#endif
 #if DEBUG_WEATHER
     Serial.print("Weather HTTP status: ");
     Serial.println(statusCode);
@@ -372,8 +394,54 @@ bool fetchWeather(WeatherData &candidate)
 
     response.bytesReceived = 0;
     response.tooLarge = false;
-    // HTTPClient usuwa kodowanie chunked przed zapisem do ograniczonego bufora.
-    const int received = http.writeToPrint(&response);
+    // Strumień HTTPClient dekoduje chunked; czekamy na kolejne fragmenty TLS.
+    WiFiClient &body = http.getStream();
+    const uint32_t bodyStartedAt = millis();
+    uint32_t lastBodyByteAt = bodyStartedAt;
+    bool bodyFinished = false;
+    const char *bodyEndReason = "timeout";
+    while (millis() - bodyStartedAt < weatherConfig::WEATHER_BODY_TOTAL_TIMEOUT_MS &&
+           millis() - lastBodyByteAt < weatherConfig::NETWORK_TIMEOUT_MS)
+    {
+        const int availableBytes = body.available();
+        if (availableBytes > 0)
+        {
+            const size_t remaining = sizeof(response.bytes) - response.bytesReceived;
+            if (static_cast<size_t>(availableBytes) > remaining)
+            {
+                response.tooLarge = true;
+                bodyEndReason = "size limit";
+                break;
+            }
+            const int received = body.read(
+                reinterpret_cast<uint8_t *>(response.bytes + response.bytesReceived),
+                availableBytes);
+            if (received > 0)
+            {
+                response.bytesReceived += received;
+                lastBodyByteAt = millis();
+            }
+        }
+        if (contentLength >= 0 && response.bytesReceived == static_cast<size_t>(contentLength))
+        {
+            bodyFinished = true;
+            bodyEndReason = "declared length";
+            break;
+        }
+        if (body.available() == 0 && !body.connected())
+        {
+            bodyFinished = true;
+            bodyEndReason = "connection closed";
+            break;
+        }
+        yield();
+    }
+#if DEBUG_PERFORMANCE
+    Serial.print("[PERF] HTTP body read: ");
+    Serial.print(millis() - bodyStartedAt);
+    Serial.print(" ms, free heap: ");
+    Serial.println(rp2040.getFreeHeap());
+#endif
 #if DEBUG_WEATHER
     Serial.print("Weather received bytes: ");
     if (response.tooLarge)
@@ -381,6 +449,8 @@ bool fetchWeather(WeatherData &candidate)
         Serial.print("more than ");
     }
     Serial.println(response.bytesReceived);
+    Serial.print("Weather body end: ");
+    Serial.println(bodyEndReason);
 #endif
     if (response.tooLarge)
     {
@@ -390,16 +460,7 @@ bool fetchWeather(WeatherData &candidate)
         http.end();
         return false;
     }
-    if (received < 0)
-    {
-#if DEBUG_ERRORS
-        Serial.print("Weather body error: ");
-        Serial.println(HTTPClient::errorToString(received));
-#endif
-        http.end();
-        return false;
-    }
-    if (received == 0)
+    if (response.bytesReceived == 0)
     {
 #if DEBUG_ERRORS
         Serial.println("Weather body error: empty response");
@@ -407,13 +468,19 @@ bool fetchWeather(WeatherData &candidate)
         http.end();
         return false;
     }
-    if (contentLength >= 0 && received != contentLength)
+    if (contentLength >= 0 && response.bytesReceived != static_cast<size_t>(contentLength))
     {
 #if DEBUG_ERRORS
         Serial.println("Weather response length mismatch");
 #endif
         http.end();
         return false;
+    }
+    if (!bodyFinished)
+    {
+#if DEBUG_ERRORS
+        Serial.println("Weather body ended before HTTP completion; checking JSON");
+#endif
     }
 
     StaticJsonDocument<weatherConfig::JSON_FILTER_CAPACITY> filter;
@@ -436,8 +503,17 @@ bool fetchWeather(WeatherData &candidate)
     filter["daily"]["sunset"] = true;
 
     DynamicJsonDocument document(weatherConfig::JSON_DOCUMENT_CAPACITY);
+#if DEBUG_PERFORMANCE
+    const uint32_t parseStartedAt = millis();
+#endif
     DeserializationError error = deserializeJson(document, response.bytes, response.bytesReceived,
         DeserializationOption::Filter(filter), DeserializationOption::NestingLimit(4));
+#if DEBUG_PERFORMANCE
+    Serial.print("[PERF] JSON parse: ");
+    Serial.print(millis() - parseStartedAt);
+    Serial.print(" ms, free heap: ");
+    Serial.println(rp2040.getFreeHeap());
+#endif
     http.end();
 
 #if DEBUG_WEATHER
@@ -464,6 +540,7 @@ bool fetchWeather(WeatherData &candidate)
 void update(bool wifiConnected, bool timeSynchronized)
 {
     const uint32_t now = millis();
+    reportStaleTransition(now);
     if (!wifiConnected)
     {
         if (wasConnected && hasWeather)
@@ -490,13 +567,28 @@ void update(bool wifiConnected, bool timeSynchronized)
         return;
     }
 
-    if (lastAttemptAt != 0 && !newlyConnected &&
+    if (hasAttempted && !newlyConnected &&
         now - lastAttemptAt < weatherConfig::WEATHER_RETRY_INTERVAL_MS)
     {
         return;
     }
 
     lastAttemptAt = now;
+    hasAttempted = true;
+    attemptCount++;
+#if DEBUG_WEATHER
+    Serial.print("Weather attempt: ");
+    Serial.print(attemptCount);
+    Serial.print(", consecutive failures: ");
+    Serial.print(consecutiveFailures);
+    if (hasWeather)
+    {
+        Serial.print(", last valid age: ");
+        Serial.print((now - lastSuccessAt) / 1000);
+        Serial.print(" s");
+    }
+    Serial.println();
+#endif
     WeatherData candidate;
 #if DEBUG_PERFORMANCE
     const uint32_t fetchStartedAt = millis();
@@ -512,6 +604,7 @@ void update(bool wifiConnected, bool timeSynchronized)
         lastWeather = candidate;
         hasWeather = true;
         lastAttemptFailed = false;
+        consecutiveFailures = 0;
         lastSuccessAt = millis();
         dataRevision++;
 #if DEBUG_WEATHER
@@ -524,10 +617,14 @@ void update(bool wifiConnected, bool timeSynchronized)
     else
     {
         lastAttemptFailed = true;
+        consecutiveFailures++;
 #if DEBUG_WEATHER
+        Serial.print("Weather failed attempts in a row: ");
+        Serial.println(consecutiveFailures);
         Serial.println("Weather retry in 30 seconds; keeping last valid data");
 #endif
     }
+    reportStaleTransition(millis());
 }
 
 bool getCurrent(CurrentWeather &weather)
@@ -549,8 +646,7 @@ bool getCurrent(CurrentWeather &weather)
 
 bool isStale()
 {
-    return hasWeather && (lastAttemptFailed ||
-        millis() - lastSuccessAt >= 2 * weatherConfig::WEATHER_UPDATE_INTERVAL_MS);
+    return staleAt(millis());
 }
 
 uint32_t revision()
