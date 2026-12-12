@@ -31,7 +31,7 @@ void drawText(Arduino_GFX &display, int16_t x, int16_t y, const char *text,
               uint8_t size, uint16_t color, uint8_t advance = 6);
 void drawSeparator(Arduino_GFX &display, int16_t x, int16_t y, int16_t height);
 void drawWeatherIcon(Arduino_GFX &display, int16_t x, int16_t y,
-                     uint8_t weatherCode, bool isDay);
+                     uint8_t weatherCode, bool isDay, uint8_t size = 40);
 
 void begin(Arduino_GFX &display);
 void setBrightnessPercent(uint8_t percent);

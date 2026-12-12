@@ -184,3 +184,13 @@ W GUI-1 nawigować wyłącznie między faktycznie zaimplementowanymi ekranami. N
 - Użytkownik wykonuje testy fizyczne: wygląd, czytelność, rzeczywiste działanie GP4, PWM i gestów.
 - Przed zakończeniem danego etapu podać krótko zmienione pliki, wynik kompilacji, nieweryfikowane elementy i decyzje wymagające akceptacji. Nie deklarować wyniku testu sprzętowego bez potwierdzenia użytkownika.
 - Ograniczyć zużycie tokenów i nie refaktoryzować niezwiązanej części projektu.
+
+## 10. Zasoby graficzne etapu dopracowania
+
+- Ekran Pogoda używa statycznych ikon Meteocons SVG Static 0.1.0, wariant `flat` (MIT, Bas Milius). Źródłowe SVG i licencja znajdują się w `assets/meteocons-flat/`. Kolory zostały dostosowane do palety WeatherBar.
+- Bitmapy RGB565 mają 40 × 40 px dla ekranu Pogoda i 24 × 24 px dla przyszłych prognoz godzinowych i dziennych. Pierwszy rozmiar mieści się w środkowej sekcji x=100–201, a drugi w kolumnach prognozy o szerokości około 47–56 px. Oba rozmiary powstają bezpośrednio ze źródłowych SVG.
+- `drawWeatherIcon()` przyjmuje kod WMO, wariant dnia/nocy i rozmiar. Dla bieżącej pogody wariant wynika z czasu lokalnego oraz wschodu i zachodu słońca. Przy przyszłej prognozie godzinowej należy przekazać wariant obliczony dla czasu prognozowanej godziny, nie dla chwili bieżącej.
+- Mapowanie obejmuje wszystkie 29 kodów z aktualnej tabeli Open-Meteo: 0–3, 45, 48, 51, 53, 55–57, 61, 63, 65–67, 71, 73, 75, 77, 80–82, 85–86, 95–97, 99. Nieznany kod ma oddzielną ikonę. Bliskie warunki mogą współdzielić obraz, np. 57 i 66 oraz 80 i 81.
+- `DEBUG_ICONS=1` pokazuje kolejno 35 unikalnych wariantów ikon, każdy równocześnie w obu rozmiarach, z polską nazwą i kodami WMO. Zachowane są automatyczne przełączanie co 3 s, krótki dotyk do przejścia dalej oraz przytrzymanie do pauzy. W tym trybie nie ma zapytań pogodowych.
+- Zegar i duża wartość aktualnej temperatury używają fontu Roboto Condensed Medium, 27 px (SIL OFL 1.1; źródło i licencja w `assets/fonts/`). Zasób zawiera cyfry, dwukropek, kropkę i minus; ukośnik wynika z ciągłego zakresu znaków GFXfont. Komórki zegara 16 × 24 px oraz częściowe odświeżanie przez Arduino_Canvas pozostają bez zmian. Małe opisy i wartości zachowują dotychczasową czcionkę.
+- `tools/generate_weather_graphics.py` odtwarza zasoby z lokalnych źródeł; do wykonania wymaga pakietów Pythona Pillow 13+ i resvg-py. `--preview` tworzy [podgląd reprezentatywnych ikon](weather-icons-preview.png) w docelowych rozmiarach.

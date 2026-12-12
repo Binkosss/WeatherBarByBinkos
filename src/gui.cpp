@@ -4,7 +4,8 @@
 
 #include "gui.h"
 #include "debug_config.h"
-#include "FreeSansBold10pt7b.h"
+#include "RobotoCondensedMedium.h"
+#include "weather_icons.h"
 #include "ui_config.h"
 #include "weather_manager.h"
 
@@ -41,73 +42,10 @@ time_t lastDisplayedMinute = -1;
 
 #if DEBUG_ICONS
 constexpr uint32_t ICON_TEST_INTERVAL_MS = 3000;
-struct IconTestCase
-{
-    uint8_t weatherCode;
-    const char *name;
-};
-
-constexpr IconTestCase ICON_TEST_CASES[] = {
-    {0, "Bezchmurnie"},
-    {1, "Prawie bezchmurnie"},
-    {2, "Częściowe zachmurzenie"},
-    {3, "Pochmurno"},
-    {45, "Mgła"},
-    {48, "Mgła z szadzią"},
-    {51, "Lekka mżawka"},
-    {53, "Umiarkowana mżawka"},
-    {55, "Silna mżawka"},
-    {56, "Marznąca mżawka"},
-    {57, "Silna marznąca mżawka"},
-    {61, "Lekki deszcz"},
-    {63, "Umiarkowany deszcz"},
-    {65, "Silny deszcz"},
-    {66, "Marznący deszcz"},
-    {67, "Silny marznący deszcz"},
-    {71, "Lekki śnieg"},
-    {73, "Umiarkowany śnieg"},
-    {75, "Silny śnieg"},
-    {77, "Ziarna śnieżne"},
-    {80, "Lekki przelotny deszcz"},
-    {81, "Przelotny deszcz"},
-    {82, "Silny przelotny deszcz"},
-    {85, "Lekki przelotny śnieg"},
-    {86, "Silny przelotny śnieg"},
-    {95, "Burza"},
-    {96, "Burza z lekkim gradem"},
-    {99, "Burza z silnym gradem"},
-    {255, "Nieznany kod"}
-};
-constexpr uint8_t ICON_TEST_COUNT = sizeof(ICON_TEST_CASES) / sizeof(ICON_TEST_CASES[0]) * 2;
 uint8_t iconTestIndex = 0;
 uint32_t iconShownAt = 0;
 bool iconTestPaused = false;
 #endif
-
-void drawSun(Arduino_GFX &display, int16_t x, int16_t y)
-{
-    display.fillCircle(x, y, 7, uiPalette::SUN);
-    display.drawLine(x, y - 12, x, y - 10, uiPalette::SUN);
-    display.drawLine(x, y + 10, x, y + 12, uiPalette::SUN);
-    display.drawLine(x - 12, y, x - 10, y, uiPalette::SUN);
-    display.drawLine(x + 10, y, x + 12, y, uiPalette::SUN);
-    display.drawLine(x - 8, y - 8, x - 7, y - 7, uiPalette::SUN);
-    display.drawLine(x + 7, y - 7, x + 8, y - 8, uiPalette::SUN);
-}
-
-void drawMoon(Arduino_GFX &display, int16_t x, int16_t y)
-{
-    display.fillCircle(x, y, 9, uiPalette::COLD);
-    display.fillCircle(x + 4, y - 4, 8, uiPalette::BACKGROUND);
-}
-
-void drawCloud(Arduino_GFX &display, int16_t x, int16_t y)
-{
-    display.fillCircle(x + 9, y + 16, 7, uiPalette::CLOUD);
-    display.fillCircle(x + 19, y + 12, 9, uiPalette::CLOUD);
-    display.fillCircle(x + 29, y + 17, 7, uiPalette::CLOUD);
-    display.fillRect(x + 7, y + 16, 25, 9, uiPalette::CLOUD);
-}
 
 void drawDrop(Arduino_GFX &display, int16_t x, int16_t y, uint16_t color)
 {
@@ -129,6 +67,20 @@ bool isDaytime(const weatherManager::CurrentWeather &weather)
     return now >= weather.sunrise && now < weather.sunset;
 }
 
+void drawIconById(Arduino_GFX &display, int16_t x, int16_t y,
+                  weatherIcons::IconId iconId, uint8_t size)
+{
+    const weatherIcons::IconSet &icon = weatherIcons::ICONS[iconId];
+    if (size == 24)
+    {
+        display.draw16bitRGBBitmap(x, y, icon.small, 24, 24);
+    }
+    else
+    {
+        display.draw16bitRGBBitmap(x, y, icon.large, 40, 40);
+    }
+}
+
 void invalidateRenderedHome()
 {
     // Po zmianie widoku zawartość LCD nie odpowiada już pamięci wyrenderowanych znaków.
@@ -139,7 +91,15 @@ void invalidateRenderedHome()
 void drawClockCell(uint8_t index, char digit)
 {
     clockCanvas.fillScreen(uiPalette::BACKGROUND);
-    clockCanvas.setFont(&FreeSansBold10pt7b);
+    if (digit == '-')
+    {
+        clockCanvas.drawFastHLine(5, 13, 6, uiPalette::PRIMARY);
+        screen->draw16bitRGBBitmap(CLOCK_X + index * CLOCK_CELL_WIDTH, CLOCK_Y,
+                                   clockCanvas.getFramebuffer(), CLOCK_CELL_WIDTH,
+                                   CLOCK_CELL_HEIGHT);
+        return;
+    }
+    clockCanvas.setFont(&RobotoCondensedMedium);
     clockCanvas.setTextSize(1);
     clockCanvas.setTextColor(uiPalette::PRIMARY);
     char glyph[2] = {digit, '\0'};
@@ -200,32 +160,62 @@ void drawClock(bool timeSynchronized)
     strcpy(displayedClock, clock);
 }
 
+int16_t drawLargeTemperature(const char *temperature)
+{
+    screen->setFont(&RobotoCondensedMedium);
+    screen->setTextSize(1);
+    int16_t boundsX;
+    int16_t boundsY;
+    uint16_t boundsWidth;
+    uint16_t boundsHeight;
+    screen->getTextBounds(temperature, 0, 0, &boundsX, &boundsY,
+                          &boundsWidth, &boundsHeight);
+
+    if (boundsWidth > 59 || boundsWidth == 0)
+    {
+        // Wyjątkowo szeroka wartość nie może wejść w prawą sekcję ekranu.
+        screen->setFont(nullptr);
+        if (strlen(temperature) > 5)
+        {
+            drawText(*screen, 140, 23, temperature, 1, uiPalette::PRIMARY);
+            return 140 + strlen(temperature) * 6;
+        }
+        drawText(*screen, 140, 23, temperature, 2, uiPalette::PRIMARY);
+        return 140 + strlen(temperature) * 12;
+    }
+
+    int16_t temperatureX = 143;
+    if (boundsWidth > 55)
+    {
+        temperatureX = 140;
+    }
+    screen->setTextColor(uiPalette::PRIMARY);
+    screen->setCursor(temperatureX - boundsX, 23 - boundsY);
+    screen->print(temperature);
+    screen->setFont(nullptr);
+    return temperatureX + boundsWidth;
+}
+
 void drawCenter(bool hasWeather, const weatherManager::CurrentWeather &weather)
 {
     screen->fillRect(100, 0, 102, 76, uiPalette::BACKGROUND);
     if (!hasWeather)
     {
-        drawWeatherIcon(*screen, 102, 22, 255, true);
-        drawText(*screen, 145, 24, "--", 2, uiPalette::PRIMARY);
+        drawWeatherIcon(*screen, 102, 18, 255, true);
+        drawLargeTemperature("--");
         drawText(*screen, 143, 52, "Odczuwalna", 1, uiPalette::SECONDARY, 5);
         drawText(*screen, 145, 63, "-- C", 1, uiPalette::COLD);
         return;
     }
 
-    drawWeatherIcon(*screen, 102, 22, weather.weatherCode, isDaytime(weather));
+    drawWeatherIcon(*screen, 102, 18, weather.weatherCode, isDaytime(weather));
 
     char temperature[12];
     dtostrf(weather.temperature, 0, 1, temperature);
-    const int16_t temperatureWidth = strlen(temperature) * 12;
-    int16_t temperatureX = 143;
-    if (temperatureWidth > 55)
+    const int16_t temperatureRight = drawLargeTemperature(temperature);
+    if (temperatureRight < 194)
     {
-        temperatureX = 140;
-    }
-    drawText(*screen, temperatureX, 23, temperature, 2, uiPalette::PRIMARY);
-    if (temperatureX + temperatureWidth < 194)
-    {
-        drawText(*screen, temperatureX + temperatureWidth + 2, 25, "C", 1, uiPalette::SECONDARY);
+        drawText(*screen, temperatureRight + 2, 25, "C", 1, uiPalette::SECONDARY);
     }
     else
     {
@@ -341,46 +331,39 @@ void drawDefaultMessage()
 #if DEBUG_ICONS
 void drawIconTestScreen()
 {
-    // Dwa kolejne testy używają tego samego kodu WMO: najpierw dzień, potem noc.
-    const IconTestCase &testCase = ICON_TEST_CASES[iconTestIndex / 2];
-    const bool isDay = (iconTestIndex % 2) == 0;
-    const char *variant = "Noc";
-    if (isDay)
-    {
-        variant = "Dzień";
-    }
+    const weatherIcons::IconDescription &description = weatherIcons::DESCRIPTIONS[iconTestIndex];
+    const weatherIcons::IconId iconId = static_cast<weatherIcons::IconId>(iconTestIndex);
     screen->fillScreen(uiPalette::BACKGROUND);
-    drawWeatherIcon(*screen, 9, 20, testCase.weatherCode, isDay);
-    drawText(*screen, 65, 10, testCase.name, 1, uiPalette::PRIMARY);
+    drawIconById(*screen, 7, 18, iconId, 40);
+    drawIconById(*screen, 55, 27, iconId, 24);
+    drawText(*screen, 91, 10, description.name, 1, uiPalette::PRIMARY, 5);
 
-    char details[24];
-    snprintf(details, sizeof(details), "WMO %u | %s",
-             static_cast<unsigned>(testCase.weatherCode), variant);
-    drawText(*screen, 65, 29, details, 1, uiPalette::SECONDARY);
-    snprintf(details, sizeof(details), "Ikona %u/%u",
-             static_cast<unsigned>(iconTestIndex + 1), static_cast<unsigned>(ICON_TEST_COUNT));
-    drawText(*screen, 65, 47, details, 1, uiPalette::HIGH_CLOUD);
+    char details[40];
+    snprintf(details, sizeof(details), "WMO %s", description.codes);
+    drawText(*screen, 91, 32, details, 1, uiPalette::SECONDARY);
+    snprintf(details, sizeof(details), "Ikona %u/%u | 40 + 24 px",
+             static_cast<unsigned>(iconTestIndex + 1),
+             static_cast<unsigned>(weatherIcons::ICON_COUNT));
+    drawText(*screen, 91, 48, details, 1, uiPalette::HIGH_CLOUD);
     if (iconTestPaused)
     {
-        drawText(*screen, 65, 63, "Pauza", 1, uiPalette::SUN);
+        drawText(*screen, 91, 63, "Pauza", 1, uiPalette::SUN);
     }
 
     iconShownAt = millis();
     Serial.print("[ICONS] ");
     Serial.print(iconTestIndex + 1);
     Serial.print('/');
-    Serial.print(ICON_TEST_COUNT);
+    Serial.print(weatherIcons::ICON_COUNT);
     Serial.print(" WMO=");
-    Serial.print(testCase.weatherCode);
+    Serial.print(description.codes);
     Serial.print(' ');
-    Serial.print(variant);
-    Serial.print(' ');
-    Serial.println(testCase.name);
+    Serial.println(description.name);
 }
 
 void advanceIconTest()
 {
-    iconTestIndex = (iconTestIndex + 1) % ICON_TEST_COUNT;
+    iconTestIndex = (iconTestIndex + 1) % weatherIcons::ICON_COUNT;
     drawIconTestScreen();
 }
 #endif
@@ -465,80 +448,156 @@ void drawSeparator(Arduino_GFX &display, int16_t x, int16_t y, int16_t height)
 }
 
 void drawWeatherIcon(Arduino_GFX &display, int16_t x, int16_t y,
-                     uint8_t weatherCode, bool isDay)
+                     uint8_t weatherCode, bool isDay, uint8_t size)
 {
+    weatherIcons::IconId iconId = weatherIcons::NOT_AVAILABLE;
     if (weatherCode == 0)
     {
         if (isDay)
         {
-            drawSun(display, x + 18, y + 17);
+            iconId = weatherIcons::CLEAR_DAY;
         }
         else
         {
-            drawMoon(display, x + 18, y + 17);
+            iconId = weatherIcons::CLEAR_NIGHT;
         }
-        return;
     }
-
-    if (weatherCode <= 2)
+    else if (weatherCode == 1)
     {
         if (isDay)
         {
-            drawSun(display, x + 25, y + 10);
+            iconId = weatherIcons::MOSTLY_CLEAR_DAY;
         }
         else
         {
-            drawMoon(display, x + 25, y + 10);
+            iconId = weatherIcons::MOSTLY_CLEAR_NIGHT;
         }
-        drawCloud(display, x, y + 4);
-        return;
     }
-
-    if (weatherCode == 3)
+    else if (weatherCode == 2)
     {
-        drawCloud(display, x, y + 4);
-        return;
+        if (isDay)
+        {
+            iconId = weatherIcons::PARTLY_CLOUDY_DAY;
+        }
+        else
+        {
+            iconId = weatherIcons::PARTLY_CLOUDY_NIGHT;
+        }
     }
-
-    if (weatherCode == 45 || weatherCode == 48)
+    else if (weatherCode == 3)
     {
-        drawCloud(display, x, y);
-        display.drawFastHLine(x + 7, y + 29, 25, uiPalette::SECONDARY);
-        display.drawFastHLine(x + 10, y + 32, 19, uiPalette::SECONDARY);
-        return;
+        iconId = weatherIcons::OVERCAST;
     }
-
-    if ((weatherCode >= 51 && weatherCode <= 67) ||
-        (weatherCode >= 80 && weatherCode <= 82))
+    else if (weatherCode == 45)
     {
-        drawCloud(display, x, y);
-        display.drawLine(x + 13, y + 28, x + 10, y + 32, uiPalette::COLD);
-        display.drawLine(x + 23, y + 28, x + 20, y + 32, uiPalette::COLD);
-        display.drawLine(x + 31, y + 28, x + 28, y + 32, uiPalette::COLD);
-        return;
+        iconId = weatherIcons::FOG;
     }
-
-    if ((weatherCode >= 71 && weatherCode <= 77) ||
-        (weatherCode >= 85 && weatherCode <= 86))
+    else if (weatherCode == 48)
     {
-        drawCloud(display, x, y);
-        display.drawLine(x + 12, y + 28, x + 12, y + 32, uiPalette::COLD);
-        display.drawLine(x + 10, y + 30, x + 14, y + 30, uiPalette::COLD);
-        display.drawLine(x + 27, y + 28, x + 27, y + 32, uiPalette::COLD);
-        display.drawLine(x + 25, y + 30, x + 29, y + 30, uiPalette::COLD);
-        return;
+        iconId = weatherIcons::EXTREME_FOG;
     }
-
-    if (weatherCode >= 95 && weatherCode <= 99)
+    else
     {
-        drawCloud(display, x, y);
-        display.drawLine(x + 20, y + 26, x + 16, y + 31, uiPalette::SUN);
-        display.drawLine(x + 16, y + 31, x + 23, y + 29, uiPalette::SUN);
-        display.drawLine(x + 23, y + 29, x + 19, y + 34, uiPalette::SUN);
-        return;
+        switch (weatherCode)
+        {
+        case 51:
+            iconId = weatherIcons::DRIZZLE;
+            break;
+        case 53:
+            iconId = weatherIcons::OVERCAST_DRIZZLE;
+            break;
+        case 55:
+            iconId = weatherIcons::EXTREME_DRIZZLE;
+            break;
+        case 56:
+            iconId = weatherIcons::SLEET;
+            break;
+        case 57:
+        case 66:
+            iconId = weatherIcons::OVERCAST_SLEET;
+            break;
+        case 67:
+            iconId = weatherIcons::EXTREME_SLEET;
+            break;
+        case 61:
+            iconId = weatherIcons::RAIN;
+            break;
+        case 63:
+            iconId = weatherIcons::OVERCAST_RAIN;
+            break;
+        case 65:
+            iconId = weatherIcons::EXTREME_RAIN;
+            break;
+        case 71:
+            iconId = weatherIcons::SNOW;
+            break;
+        case 73:
+            iconId = weatherIcons::OVERCAST_SNOW;
+            break;
+        case 75:
+            iconId = weatherIcons::EXTREME_SNOW;
+            break;
+        case 77:
+            iconId = weatherIcons::SNOWFLAKE;
+            break;
+        case 80:
+        case 81:
+            if (isDay)
+            {
+                iconId = weatherIcons::PARTLY_CLOUDY_DAY_RAIN;
+            }
+            else
+            {
+                iconId = weatherIcons::PARTLY_CLOUDY_NIGHT_RAIN;
+            }
+            break;
+        case 82:
+            if (isDay)
+            {
+                iconId = weatherIcons::EXTREME_DAY_RAIN;
+            }
+            else
+            {
+                iconId = weatherIcons::EXTREME_NIGHT_RAIN;
+            }
+            break;
+        case 85:
+            if (isDay)
+            {
+                iconId = weatherIcons::PARTLY_CLOUDY_DAY_SNOW;
+            }
+            else
+            {
+                iconId = weatherIcons::PARTLY_CLOUDY_NIGHT_SNOW;
+            }
+            break;
+        case 86:
+            if (isDay)
+            {
+                iconId = weatherIcons::EXTREME_DAY_SNOW;
+            }
+            else
+            {
+                iconId = weatherIcons::EXTREME_NIGHT_SNOW;
+            }
+            break;
+        case 95:
+            iconId = weatherIcons::THUNDERSTORMS;
+            break;
+        case 97:
+            iconId = weatherIcons::EXTREME_THUNDERSTORMS;
+            break;
+        case 96:
+            iconId = weatherIcons::THUNDERSTORMS_HAIL;
+            break;
+        case 99:
+            iconId = weatherIcons::EXTREME_THUNDERSTORMS_HAIL;
+            break;
+        default:
+            break;
+        }
     }
-
-    drawText(display, x + 12, y + 9, "?", 2, uiPalette::SECONDARY);
+    drawIconById(display, x, y, iconId, size);
 }
 
 void begin(Arduino_GFX &display)
