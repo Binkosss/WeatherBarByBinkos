@@ -2,6 +2,9 @@
 #include <Arduino_GFX_Library.h>
 
 #include "hardware_config.h"
+#include "wifi_manager.h"
+#include "time_manager.h"
+#include "weather_manager.h"
 
 Arduino_RPiPicoSPI bus(hardware::Dc, hardware::Cs, hardware::Sck,
                       hardware::Mosi, hardware::UnusedMiso, spi0);
@@ -28,11 +31,6 @@ constexpr uint8_t BrightnessFirstPhase = 11;
 constexpr uint8_t PhaseCount = 15;
 
 const uint16_t fillColors[ColorPhases] = {Red, Green, Blue, White, Black};
-const char *const phaseNames[PhaseCount] = {
-    "RED", "GREEN", "BLUE", "WHITE", "BLACK", "FRAME", "CORNERS",
-    "GRID", "GRADIENT", "TEXT", "ANIMATION", "BL 25%", "BL 50%",
-    "BL 75%", "BL 100%"};
-
 uint8_t phase = 0;
 uint32_t phaseStartedAt = 0;
 uint32_t lastFrameAt = 0;
@@ -47,9 +45,6 @@ void setBrightness(uint8_t percent) {
 }
 
 void drawPhase() {
-  Serial.print("LCD test: ");
-  Serial.println(phaseNames[phase]);
-
   if (phase < ColorPhases) {
     display.fillScreen(fillColors[phase]);
   } else if (phase == FramePhase) {
@@ -104,9 +99,6 @@ void drawPhase() {
                      display.width() - 2 * (display.width() / 3),
                      display.height(), Blue);
     setBrightness(percent);
-    Serial.print("Backlight: ");
-    Serial.print(percent);
-    Serial.println('%');
   }
   phaseStartedAt = millis();
 }
@@ -118,7 +110,6 @@ void setup() {
   analogWriteRange(255);
   setBrightness(0);
 
-  Serial.println("Pico W LCD test starting");
   if (!display.begin(hardware::SpiFrequency)) {
     Serial.println("LCD SPI initialization failed");
     return;
@@ -127,13 +118,18 @@ void setup() {
     Serial.println("Unexpected LCD dimensions");
     return;
   }
-  Serial.println("SPI0 10 MHz, 284x76, native offset 82/18");
   setBrightness(100);
   displayReady = true;
   drawPhase();
+  wifiManager::begin();
+  timeManager::begin();
 }
 
 void loop() {
+  wifiManager::update();
+  const bool wifiConnected = wifiManager::isConnected();
+  timeManager::update(wifiConnected);
+
   if (!displayReady) {
     return;
   }
@@ -156,8 +152,9 @@ void loop() {
     phase = (phase + 1) % PhaseCount;
     if (phase == 0) {
       setBrightness(100);
-      Serial.println("LCD test cycle complete");
     }
     drawPhase();
   }
+
+  weatherManager::update(wifiConnected, timeManager::isSynchronized());
 }

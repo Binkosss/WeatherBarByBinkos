@@ -1,0 +1,485 @@
+#include <Arduino.h>
+#include <ArduinoJson.h>
+#include <HTTPClient.h>
+#include <WiFiClientSecure.h>
+#include <math.h>
+#include <time.h>
+
+#include "weather_ca.h"
+#include "weather_config.h"
+#include "weather_manager.h"
+
+namespace weatherManager
+{
+namespace
+{
+constexpr uint8_t HOURLY_COUNT = 24;
+constexpr uint8_t DAILY_COUNT = 5;
+constexpr int32_t MINIMUM_API_TIME = 1704067200;
+
+struct HourlyForecast
+{
+    time_t time;
+    float temperature;
+    uint8_t weatherCode;
+    uint8_t precipitationProbability;
+};
+
+struct DailyForecast
+{
+    time_t date;
+    float minimumTemperature;
+    float maximumTemperature;
+    uint8_t weatherCode;
+    time_t sunrise;
+    time_t sunset;
+};
+
+struct WeatherData
+{
+    time_t currentTime;
+    float temperature;
+    float apparentTemperature;
+    uint8_t humidity;
+    uint8_t weatherCode;
+    float windSpeed;
+    uint16_t windDirection;
+    uint8_t precipitationProbability;
+    HourlyForecast hourly[HOURLY_COUNT];
+    DailyForecast daily[DAILY_COUNT];
+};
+
+WeatherData lastWeather;
+bool hasWeather = false;
+bool wasConnected = false;
+uint32_t lastAttemptAt = 0;
+uint32_t lastSuccessAt = 0;
+bool lastAttemptFailed = false;
+
+struct LimitedResponse : Print
+{
+    char bytes[weatherConfig::MAX_JSON_BYTES];
+    size_t bytesReceived = 0;
+    bool tooLarge = false;
+
+    size_t write(uint8_t byte) override
+    {
+        if (bytesReceived >= sizeof(bytes))
+        {
+            tooLarge = true;
+            return 0;
+        }
+
+        bytes[bytesReceived] = byte;
+        bytesReceived++;
+        return 1;
+    }
+};
+
+LimitedResponse response;
+
+bool readNumber(JsonVariantConst value, float &number)
+{
+    if (!value.is<float>() && !value.is<int>())
+    {
+        return false;
+    }
+
+    number = value.as<float>();
+    return isfinite(number);
+}
+
+bool readInteger(JsonVariantConst value, int32_t minimum, int32_t maximum, int32_t &number)
+{
+    if (!value.is<int32_t>())
+    {
+        return false;
+    }
+
+    number = value.as<int32_t>();
+    return number >= minimum && number <= maximum;
+}
+
+bool readForecast(JsonDocument &document, WeatherData &candidate)
+{
+    JsonObjectConst current = document["current"];
+    JsonObjectConst hourly = document["hourly"];
+    JsonObjectConst daily = document["daily"];
+    int32_t number;
+
+    if (!readInteger(current["time"], MINIMUM_API_TIME, INT32_MAX, number))
+    {
+        return false;
+    }
+    candidate.currentTime = number;
+
+    if (!readNumber(current["temperature_2m"], candidate.temperature) ||
+        !readNumber(current["apparent_temperature"], candidate.apparentTemperature) ||
+        !readNumber(current["wind_speed_10m"], candidate.windSpeed))
+    {
+        return false;
+    }
+
+    if (!readInteger(current["relative_humidity_2m"], 0, 100, number))
+    {
+        return false;
+    }
+    candidate.humidity = number;
+
+    if (!readInteger(current["weather_code"], 0, 99, number))
+    {
+        return false;
+    }
+    candidate.weatherCode = number;
+
+    if (!readInteger(current["wind_direction_10m"], 0, 360, number) ||
+        candidate.windSpeed < 0)
+    {
+        return false;
+    }
+    candidate.windDirection = number;
+
+    JsonArrayConst hourlyTime = hourly["time"].as<JsonArrayConst>();
+    JsonArrayConst hourlyTemperature = hourly["temperature_2m"].as<JsonArrayConst>();
+    JsonArrayConst hourlyCode = hourly["weather_code"].as<JsonArrayConst>();
+    JsonArrayConst hourlyProbability = hourly["precipitation_probability"].as<JsonArrayConst>();
+
+    if (hourlyTime.size() != HOURLY_COUNT ||
+        hourlyTemperature.size() != HOURLY_COUNT ||
+        hourlyCode.size() != HOURLY_COUNT ||
+        hourlyProbability.size() != HOURLY_COUNT)
+    {
+        return false;
+    }
+
+    for (uint8_t index = 0; index < HOURLY_COUNT; index++)
+    {
+        if (!readInteger(hourlyTime[index], MINIMUM_API_TIME, INT32_MAX, number))
+        {
+            return false;
+        }
+        candidate.hourly[index].time = number;
+
+        if (!readNumber(hourlyTemperature[index], candidate.hourly[index].temperature))
+        {
+            return false;
+        }
+
+        if (!readInteger(hourlyCode[index], 0, 99, number))
+        {
+            return false;
+        }
+        candidate.hourly[index].weatherCode = number;
+
+        if (!readInteger(hourlyProbability[index], 0, 100, number))
+        {
+            return false;
+        }
+        candidate.hourly[index].precipitationProbability = number;
+    }
+    candidate.precipitationProbability = candidate.hourly[0].precipitationProbability;
+
+    JsonArrayConst dailyTime = daily["time"].as<JsonArrayConst>();
+    JsonArrayConst dailyMinimum = daily["temperature_2m_min"].as<JsonArrayConst>();
+    JsonArrayConst dailyMaximum = daily["temperature_2m_max"].as<JsonArrayConst>();
+    JsonArrayConst dailyCode = daily["weather_code"].as<JsonArrayConst>();
+    JsonArrayConst dailySunrise = daily["sunrise"].as<JsonArrayConst>();
+    JsonArrayConst dailySunset = daily["sunset"].as<JsonArrayConst>();
+
+    if (dailyTime.size() != DAILY_COUNT || dailyMinimum.size() != DAILY_COUNT ||
+        dailyMaximum.size() != DAILY_COUNT || dailyCode.size() != DAILY_COUNT ||
+        dailySunrise.size() != DAILY_COUNT || dailySunset.size() != DAILY_COUNT)
+    {
+        return false;
+    }
+
+    for (uint8_t index = 0; index < DAILY_COUNT; index++)
+    {
+        if (!readInteger(dailyTime[index], MINIMUM_API_TIME, INT32_MAX, number))
+        {
+            return false;
+        }
+        candidate.daily[index].date = number;
+
+        if (!readNumber(dailyMinimum[index], candidate.daily[index].minimumTemperature) ||
+            !readNumber(dailyMaximum[index], candidate.daily[index].maximumTemperature))
+        {
+            return false;
+        }
+
+        if (!readInteger(dailyCode[index], 0, 99, number))
+        {
+            return false;
+        }
+        candidate.daily[index].weatherCode = number;
+
+        if (!readInteger(dailySunrise[index], MINIMUM_API_TIME, INT32_MAX, number))
+        {
+            return false;
+        }
+        candidate.daily[index].sunrise = number;
+
+        if (!readInteger(dailySunset[index], MINIMUM_API_TIME, INT32_MAX, number))
+        {
+            return false;
+        }
+        candidate.daily[index].sunset = number;
+    }
+
+    return true;
+}
+
+void printTime(time_t value, const char *format)
+{
+    tm localTime;
+    localtime_r(&value, &localTime);
+    char text[24];
+    strftime(text, sizeof(text), format, &localTime);
+    Serial.print(text);
+}
+
+void printWeather(const WeatherData &weather)
+{
+    Serial.print("Weather Gdynia at ");
+    printTime(weather.currentTime, "%Y-%m-%d %H:%M");
+    Serial.println();
+    Serial.print("Temperature / feels like: ");
+    Serial.print(weather.temperature, 1);
+    Serial.print(" / ");
+    Serial.print(weather.apparentTemperature, 1);
+    Serial.println(" C");
+    Serial.print("Humidity: ");
+    Serial.print(weather.humidity);
+    Serial.print("%, WMO: ");
+    Serial.println(weather.weatherCode);
+    Serial.print("Wind: ");
+    Serial.print(weather.windSpeed, 1);
+    Serial.print(" km/h, direction: ");
+    Serial.print(weather.windDirection);
+    Serial.print(" deg, rain probability: ");
+    Serial.print(weather.precipitationProbability);
+    Serial.println('%');
+
+    for (uint8_t index = 0; index < HOURLY_COUNT; index++)
+    {
+        Serial.print("Hour ");
+        printTime(weather.hourly[index].time, "%m-%d %H:%M");
+        Serial.print(" T=");
+        Serial.print(weather.hourly[index].temperature, 1);
+        Serial.print(" C WMO=");
+        Serial.print(weather.hourly[index].weatherCode);
+        Serial.print(" rain=");
+        Serial.print(weather.hourly[index].precipitationProbability);
+        Serial.println('%');
+    }
+
+    for (uint8_t index = 0; index < DAILY_COUNT; index++)
+    {
+        Serial.print("Day ");
+        printTime(weather.daily[index].date, "%Y-%m-%d");
+        Serial.print(" min/max=");
+        Serial.print(weather.daily[index].minimumTemperature, 1);
+        Serial.print('/');
+        Serial.print(weather.daily[index].maximumTemperature, 1);
+        Serial.print(" C WMO=");
+        Serial.print(weather.daily[index].weatherCode);
+        Serial.print(" sunrise=");
+        printTime(weather.daily[index].sunrise, "%H:%M");
+        Serial.print(" sunset=");
+        printTime(weather.daily[index].sunset, "%H:%M");
+        Serial.println();
+    }
+}
+
+bool fetchWeather(WeatherData &candidate)
+{
+    String url = "https://api.open-meteo.com/v1/forecast?latitude=";
+    url += String(weatherConfig::LATITUDE, 5);
+    url += "&longitude=";
+    url += String(weatherConfig::LONGITUDE, 5);
+    url += "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m";
+    url += "&hourly=temperature_2m,weather_code,precipitation_probability&forecast_hours=24";
+    url += "&daily=temperature_2m_min,temperature_2m_max,weather_code,sunrise,sunset&forecast_days=5";
+    url += "&timezone=Europe%2FWarsaw&timeformat=unixtime";
+
+    BearSSL::X509List certificate(WEATHER_CA);
+    BearSSL::WiFiClientSecure client;
+    client.setTrustAnchors(&certificate);
+    client.setTimeout(weatherConfig::NETWORK_TIMEOUT_MS);
+
+    HTTPClient http;
+    http.useHTTP10(true);
+    http.setTimeout(weatherConfig::NETWORK_TIMEOUT_MS);
+
+    if (!http.begin(client, url))
+    {
+        Serial.println("Weather HTTPS setup failed");
+        return false;
+    }
+
+    // Domyślne 15 s na TLS jest potrzebne Pico W; odczyt danych nadal ma timeout 5 s.
+    const int statusCode = http.GET();
+    Serial.print("Weather HTTP status: ");
+    Serial.println(statusCode);
+    if (statusCode != HTTP_CODE_OK)
+    {
+        if (statusCode < 0)
+        {
+            Serial.print("Weather connection error: ");
+            Serial.println(HTTPClient::errorToString(statusCode));
+            char tlsError[128];
+            const int tlsCode = client.getLastSSLError(tlsError, sizeof(tlsError));
+            Serial.print("Weather TLS error: ");
+            Serial.print(tlsCode);
+            Serial.print(" ");
+            if (tlsCode == 0)
+            {
+                Serial.println("none; check DNS, TCP or timeout");
+            }
+            else
+            {
+                Serial.println(tlsError);
+            }
+        }
+        http.end();
+        return false;
+    }
+
+    const int contentLength = http.getSize();
+    Serial.print("Weather declared bytes: ");
+    Serial.println(contentLength);
+    if (contentLength > static_cast<int>(weatherConfig::MAX_JSON_BYTES))
+    {
+        Serial.println("Weather received bytes: 0 (body skipped)");
+        Serial.println("Weather response exceeds size limit");
+        http.end();
+        return false;
+    }
+
+    response.bytesReceived = 0;
+    response.tooLarge = false;
+    // HTTPClient usuwa kodowanie chunked przed zapisem do ograniczonego bufora.
+    const int received = http.writeToPrint(&response);
+    Serial.print("Weather received bytes: ");
+    if (response.tooLarge)
+    {
+        Serial.print("more than ");
+    }
+    Serial.println(response.bytesReceived);
+    if (response.tooLarge)
+    {
+        Serial.println("Weather response exceeds size limit");
+        http.end();
+        return false;
+    }
+    if (received < 0)
+    {
+        Serial.print("Weather body error: ");
+        Serial.println(HTTPClient::errorToString(received));
+        http.end();
+        return false;
+    }
+    if (received == 0)
+    {
+        Serial.println("Weather body error: empty response");
+        http.end();
+        return false;
+    }
+    if (contentLength >= 0 && received != contentLength)
+    {
+        Serial.println("Weather response length mismatch");
+        http.end();
+        return false;
+    }
+
+    StaticJsonDocument<weatherConfig::JSON_FILTER_CAPACITY> filter;
+    filter["current"]["time"] = true;
+    filter["current"]["temperature_2m"] = true;
+    filter["current"]["apparent_temperature"] = true;
+    filter["current"]["relative_humidity_2m"] = true;
+    filter["current"]["weather_code"] = true;
+    filter["current"]["wind_speed_10m"] = true;
+    filter["current"]["wind_direction_10m"] = true;
+    filter["hourly"]["time"] = true;
+    filter["hourly"]["temperature_2m"] = true;
+    filter["hourly"]["weather_code"] = true;
+    filter["hourly"]["precipitation_probability"] = true;
+    filter["daily"]["time"] = true;
+    filter["daily"]["temperature_2m_min"] = true;
+    filter["daily"]["temperature_2m_max"] = true;
+    filter["daily"]["weather_code"] = true;
+    filter["daily"]["sunrise"] = true;
+    filter["daily"]["sunset"] = true;
+
+    DynamicJsonDocument document(weatherConfig::JSON_DOCUMENT_CAPACITY);
+    DeserializationError error = deserializeJson(document, response.bytes, response.bytesReceived,
+        DeserializationOption::Filter(filter), DeserializationOption::NestingLimit(4));
+    http.end();
+
+    Serial.print("Weather JSON parse: ");
+    Serial.println(error.c_str());
+    if (error)
+    {
+        return false;
+    }
+
+    if (!readForecast(document, candidate))
+    {
+        Serial.println("Weather API data invalid");
+        return false;
+    }
+
+    return true;
+}
+}
+
+void update(bool wifiConnected, bool timeSynchronized)
+{
+    const uint32_t now = millis();
+    if (!wifiConnected)
+    {
+        if (wasConnected && hasWeather)
+        {
+            Serial.println("Weather offline: keeping last valid data in RAM");
+        }
+        wasConnected = false;
+        return;
+    }
+
+    if (!timeSynchronized)
+    {
+        return;
+    }
+
+    const bool newlyConnected = !wasConnected;
+    wasConnected = true;
+
+    if (hasWeather && !lastAttemptFailed && !newlyConnected &&
+        now - lastSuccessAt < weatherConfig::WEATHER_UPDATE_INTERVAL_MS)
+    {
+        return;
+    }
+
+    if (lastAttemptAt != 0 && !newlyConnected &&
+        now - lastAttemptAt < weatherConfig::WEATHER_RETRY_INTERVAL_MS)
+    {
+        return;
+    }
+
+    lastAttemptAt = now;
+    WeatherData candidate;
+    if (fetchWeather(candidate))
+    {
+        lastWeather = candidate;
+        hasWeather = true;
+        lastAttemptFailed = false;
+        lastSuccessAt = millis();
+        printWeather(lastWeather);
+    }
+    else
+    {
+        lastAttemptFailed = true;
+        Serial.println("Weather retry in 30 seconds; keeping last valid data");
+    }
+}
+}
