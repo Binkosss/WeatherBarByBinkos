@@ -319,26 +319,16 @@ void drawHome(bool wifiConnected, bool timeSynchronized)
     lastDisplayedMinute = timeSynchronized ? time(nullptr) / 60 : -1;
 }
 
-void drawBrightnessLevel()
+void drawBrightnessPopup()
 {
-    screen->fillRect(85, 23, 114, 28, uiPalette::BACKGROUND);
-    char percentage[6];
-    snprintf(percentage, sizeof(percentage), "%u%%", static_cast<unsigned>(brightnessPercent()));
-    const int16_t textWidth = strlen(percentage) * 18;
-    drawText(*screen, (284 - textWidth) / 2, 24, percentage, 3, uiPalette::PRIMARY);
-
-    screen->fillRect(52, 54, 180, 11, uiPalette::BACKGROUND);
-    screen->drawRect(52, 54, 180, 11, uiPalette::SEPARATOR);
-    screen->fillRect(55, 57, 174 * brightnessPercent() / 100, 5, uiPalette::HIGH_CLOUD);
-}
-
-void drawBrightnessScreen()
-{
-    invalidateRenderedHome();
-    screen->fillScreen(uiPalette::BACKGROUND);
-    drawText(*screen, 100, 7, "Jasność ekranu", 1, uiPalette::SECONDARY);
-    drawBrightnessLevel();
-    drawText(*screen, 103, 68, "Zapis po 10 s", 1, uiPalette::SECONDARY);
+    screen->fillRect(20, 52, 244, 22, uiPalette::BACKGROUND);
+    screen->drawRoundRect(20, 52, 244, 22, 4, uiPalette::SEPARATOR);
+    char brightnessText[24];
+    snprintf(brightnessText, sizeof(brightnessText), "Jasność %u%%",
+             static_cast<unsigned>(brightnessPercent()));
+    drawText(*screen, 107, 56, brightnessText, 1, uiPalette::HIGH_CLOUD);
+    screen->fillRect(70, 68, 144, 2, uiPalette::SEPARATOR);
+    screen->fillRect(70, 68, 144 * brightnessPercent() / 100, 2, uiPalette::HIGH_CLOUD);
 }
 
 void drawDefaultMessage()
@@ -577,6 +567,10 @@ void begin(Arduino_GFX &display)
 #if DEBUG_ICONS
 void handleIconTestGesture(buttonManager::Gesture gesture)
 {
+    if (defaultMessageVisible)
+    {
+        return;
+    }
     if (gesture == buttonManager::Gesture::SingleTap)
     {
         advanceIconTest();
@@ -590,6 +584,15 @@ void handleIconTestGesture(buttonManager::Gesture gesture)
 
 void updateIconTest()
 {
+    if (defaultMessageVisible)
+    {
+        if (millis() - defaultMessageStartedAt >= uiConfig::DEFAULT_SCREEN_MESSAGE_MS)
+        {
+            defaultMessageVisible = false;
+            drawIconTestScreen();
+        }
+        return;
+    }
     if (!iconTestPaused && millis() - iconShownAt >= ICON_TEST_INTERVAL_MS)
     {
         advanceIconTest();
@@ -642,7 +645,7 @@ bool handleGesture(buttonManager::Gesture gesture)
         {
             brightnessIndex = (brightnessIndex + 1) % sizeof(uiConfig::BRIGHTNESS_LEVELS);
             brightnessLastInteractionAt = millis();
-            drawBrightnessLevel();
+            drawBrightnessPopup();
 #if DEBUG_SETTINGS
             Serial.print("[SETTINGS] Brightness: ");
             Serial.print(brightnessPercent());
@@ -669,7 +672,7 @@ bool handleGesture(buttonManager::Gesture gesture)
         defaultMessageVisible = false;
         brightnessLastInteractionAt = millis();
         buttonManager::setBrightnessMode(true);
-        drawBrightnessScreen();
+        drawBrightnessPopup();
 #if DEBUG_SETTINGS
         Serial.println("[SETTINGS] Brightness mode entered");
 #endif

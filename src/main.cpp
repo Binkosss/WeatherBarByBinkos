@@ -4,6 +4,7 @@
 #include "debug_config.h"
 #include "gui.h"
 #include "hardware_config.h"
+#include "settings_manager.h"
 #include "time_manager.h"
 #include "weather_manager.h"
 #include "wifi_manager.h"
@@ -24,6 +25,18 @@ void setBrightness(uint8_t percent)
                 hardware::BacklightActiveLow ? 255 - duty : duty);
 }
 
+void confirmDefaultScreen()
+{
+    if (settingsManager::saveDefaultView(gui::defaultView()))
+    {
+        gui::showDefaultViewSaved();
+    }
+    else
+    {
+        gui::setDefaultView(settingsManager::defaultView());
+    }
+}
+
 void setup()
 {
     Serial.begin(115200);
@@ -31,6 +44,8 @@ void setup()
     analogWriteFreq(hardware::BacklightPwmFrequency);
     analogWriteRange(255);
     setBrightness(0);
+    gui::setBrightnessPercent(settingsManager::begin());
+    gui::setDefaultView(settingsManager::defaultView());
 
     if (!display.begin(hardware::SpiFrequency))
     {
@@ -70,7 +85,15 @@ void loop()
     }
 
 #if DEBUG_ICONS
-    gui::handleIconTestGesture(buttonManager::update());
+    const buttonManager::Gesture iconGesture = buttonManager::update();
+    if (iconGesture == buttonManager::Gesture::SetDefaultHold)
+    {
+        confirmDefaultScreen();
+    }
+    else
+    {
+        gui::handleIconTestGesture(iconGesture);
+    }
     gui::updateIconTest();
 #else
 #if DEBUG_PERFORMANCE
@@ -114,11 +137,18 @@ void loop()
         Serial.println('%');
 #endif
     }
+    if (gesture == buttonManager::Gesture::SetDefaultHold)
+    {
+        confirmDefaultScreen();
+    }
 
     wifiManager::update();
     const bool wifiConnected = wifiManager::isConnected();
     timeManager::update(wifiConnected);
     weatherManager::update(wifiConnected, timeManager::isSynchronized());
-    gui::update(wifiConnected, timeManager::isSynchronized());
+    if (gui::update(wifiConnected, timeManager::isSynchronized()))
+    {
+        settingsManager::saveBrightness(gui::brightnessPercent());
+    }
 #endif
 }

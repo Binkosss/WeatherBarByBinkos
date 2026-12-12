@@ -6,7 +6,6 @@ namespace uiConfig
 {
 constexpr uint32_t BUTTON_DEBOUNCE_MS = 30;
 constexpr uint32_t BUTTON_LONG_PRESS_MS = 1000;
-constexpr uint32_t BUTTON_BRIGHTNESS_MAX_MS = 3000;
 constexpr uint32_t BUTTON_DEFAULT_SCREEN_MS = 5000;
 constexpr uint32_t BRIGHTNESS_TIMEOUT_MS = 10000;
 constexpr uint32_t HOME_TIMEOUT_MS = 60000;

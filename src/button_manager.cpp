@@ -12,14 +12,14 @@ namespace
 bool rawPressed = false;
 bool stablePressed = false;
 bool brightnessMode = false;
+bool defaultHoldHandled = false;
 uint32_t rawChangedAt = 0;
 uint32_t pressedAt = 0;
 uint32_t lastPollAt = 0;
 uint32_t maximumPollGap = 0;
 
 static_assert(uiConfig::BUTTON_DEBOUNCE_MS < uiConfig::BUTTON_LONG_PRESS_MS, "Invalid touch timing");
-static_assert(uiConfig::BUTTON_LONG_PRESS_MS <= uiConfig::BUTTON_BRIGHTNESS_MAX_MS, "Invalid hold timing");
-static_assert(uiConfig::BUTTON_BRIGHTNESS_MAX_MS < uiConfig::BUTTON_DEFAULT_SCREEN_MS, "Invalid hold timing");
+static_assert(uiConfig::BUTTON_LONG_PRESS_MS < uiConfig::BUTTON_DEFAULT_SCREEN_MS, "Invalid hold timing");
 }
 
 void begin()
@@ -32,6 +32,7 @@ void begin()
     lastPollAt = rawChangedAt;
     maximumPollGap = 0;
     brightnessMode = false;
+    defaultHoldHandled = false;
 #if DEBUG_BUTTON
     Serial.print("[BUTTON] Initialized: GP4, active ");
     Serial.print(hardware::TouchActiveHigh ? "HIGH" : "LOW");
@@ -55,6 +56,24 @@ Gesture update()
     {
         rawPressed = currentRawPressed;
         rawChangedAt = now;
+        if (rawPressed)
+        {
+            maximumPollGap = 0;
+        }
+#if DEBUG_BUTTON
+        Serial.print("[BUTTON] Raw ");
+        if (rawPressed)
+        {
+            Serial.print("pressed");
+        }
+        else
+        {
+            Serial.print("released");
+        }
+        Serial.print(" at ");
+        Serial.print(rawChangedAt);
+        Serial.println(" ms");
+#endif
     }
 
     if (rawPressed != stablePressed && now - rawChangedAt >= uiConfig::BUTTON_DEBOUNCE_MS)
@@ -64,7 +83,7 @@ Gesture update()
         {
             // Czas mierzymy od pierwszej zaobserwowanej zmiany, przed debounce.
             pressedAt = rawChangedAt;
-            maximumPollGap = 0;
+            defaultHoldHandled = false;
 #if DEBUG_BUTTON
             Serial.println("[BUTTON] Pressed");
 #endif
@@ -80,6 +99,13 @@ Gesture update()
             Serial.print(maximumPollGap);
             Serial.println(" ms");
 #endif
+            if (defaultHoldHandled)
+            {
+#if DEBUG_BUTTON
+                Serial.println("[BUTTON] Release ignored after default screen event");
+#endif
+                return Gesture::None;
+            }
             if (brightnessMode)
             {
                 if (duration < uiConfig::BUTTON_LONG_PRESS_MS)
@@ -90,6 +116,16 @@ Gesture update()
                     return Gesture::SingleTap;
                 }
                 return Gesture::None;
+            }
+            if (duration >= uiConfig::BUTTON_DEFAULT_SCREEN_MS)
+            {
+#if DEBUG_BUTTON
+                Serial.print("[BUTTON] Default threshold reached on release: ");
+                Serial.print(duration);
+                Serial.println(" ms");
+#endif
+                defaultHoldHandled = true;
+                return Gesture::SetDefaultHold;
             }
 #if DEBUG_ICONS
             if (duration >= uiConfig::BUTTON_LONG_PRESS_MS)
@@ -104,15 +140,7 @@ Gesture update()
 #endif
             return Gesture::SingleTap;
 #else
-            if (duration >= uiConfig::BUTTON_DEFAULT_SCREEN_MS)
-            {
-#if DEBUG_BUTTON
-                Serial.println("[BUTTON] Default screen hold");
-#endif
-                return Gesture::SetDefaultHold;
-            }
-            if (duration >= uiConfig::BUTTON_LONG_PRESS_MS &&
-                duration <= uiConfig::BUTTON_BRIGHTNESS_MAX_MS)
+            if (duration >= uiConfig::BUTTON_LONG_PRESS_MS)
             {
 #if DEBUG_BUTTON
                 Serial.println("[BUTTON] Long press");
@@ -128,6 +156,18 @@ Gesture update()
             }
 #endif
         }
+    }
+
+    if (rawPressed && stablePressed && !brightnessMode && !defaultHoldHandled &&
+        now - pressedAt >= uiConfig::BUTTON_DEFAULT_SCREEN_MS)
+    {
+        defaultHoldHandled = true;
+#if DEBUG_BUTTON
+        Serial.print("[BUTTON] Default threshold reached: ");
+        Serial.print(now - pressedAt);
+        Serial.println(" ms");
+#endif
+        return Gesture::SetDefaultHold;
     }
 
     return Gesture::None;

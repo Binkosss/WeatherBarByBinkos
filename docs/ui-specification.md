@@ -28,23 +28,22 @@ Przycisk nie jest przełącznikiem bistabilnym. Wstępnie przyjąć aktywność 
 | Gest | Działanie |
 |---|---|
 | Krótkie kliknięcie poniżej 1000 ms | Następny zaimplementowany ekran |
-| Przytrzymanie 1000–3000 ms | Wejście w tryb regulacji jasności |
-| Przytrzymanie powyżej 3000 i poniżej 5000 ms | Brak akcji |
-| Przytrzymanie od 5000 ms | Ustawienie aktualnego ekranu jako domyślnego |
+| Przytrzymanie od 1000 ms do poniżej 5000 ms | Wejście w tryb regulacji jasności po zwolnieniu |
+| Przytrzymanie od 5000 ms | Natychmiastowe ustawienie aktualnego ekranu jako domyślnego |
 | Brak aktywności przez 60 s | Powrót do zapisanego ekranu domyślnego |
 
 ### Rozpoznawanie gestów
 
 - Debounce: 30 ms. Nie rozpoznawać dwukliku; każdy krótki gest jest niezależnym kliknięciem.
-- Przytrzymania klasyfikować po zwolnieniu przycisku. Jeden gest wywołuje jedną akcję; przytrzymanie nie generuje kliknięcia.
+- Przytrzymanie od 1000 ms do poniżej 5000 ms klasyfikować po zwolnieniu. Po osiągnięciu 5000 ms ustawić ekran domyślny bez czekania na zwolnienie; dalsze trzymanie i zwolnienie nie wywołują następnego zdarzenia. Jeden gest wywołuje jedną akcję.
 - Obsługę realizować nieblokująco przy użyciu `millis()`, z uwzględnieniem przepełnienia licznika. Żadnego `delay()` na potrzeby obsługi przycisku.
 - Kliknięcie raportować także wtedy, gdy jedynym dostępnym ekranem jest Pogoda. Nawigacja obejmuje wyłącznie zaimplementowane ekrany.
 - Czas mierzyć od pierwszego zaobserwowanego stanu przycisku do pierwszego zaobserwowanego zwolnienia. Diagnostyka pokazuje długość gestu i największą przerwę między odczytami GP4.
-- Identyfikator ekranu domyślnego przechowywać w EEPROM niezależnie od jasności; nieprawidłowy identyfikator oznacza ekran Pogoda. Zapis tylko po zmianie wartości. Potwierdzenie „Ustawiono ekran domyślny” pokazać przez 2 s.
+- Identyfikator ekranu domyślnego przechowywać w EEPROM niezależnie od jasności; nieprawidłowy identyfikator oznacza ekran Pogoda. Zapis tylko po zmianie wartości. Potwierdzenie „Ustawiono ekran domyślny” pokazać przez 2 s także wtedy, gdy ekran był już domyślny. Po komunikacie odtworzyć pełny widok i pamięć częściowego renderowania.
 
 ### Jasność
 
-Po przytrzymaniu przez 1000–3000 ms wyświetla się minimalistyczny ekran „Jasność ekranu” z procentem, paskiem poziomu i informacją o automatycznym zapisie. Krótkie kliknięcia zmieniają jasność cyklicznie: 10%, 25%, 50%, 75%, 100%. Każde kliknięcie restartuje licznik bezczynności. Po 10 s bezczynności urządzenie zapisuje zmienioną wartość do emulowanego EEPROM i wraca do poprzedniego widoku. Podczas regulacji nie działa automatyczny powrót do ekranu domyślnego. Domyślna jasność przy braku poprawnego zapisu: 75%. Jasność jest odczytywana przed wyświetleniem ekranu Pogoda. Automatyczny tryb nocny wdrożyć później (wg wschodu/zachodu słońca); przed wdrożeniem ustalić priorytet ręcznej regulacji i trybu automatycznego.
+Po przytrzymaniu od 1000 ms do poniżej 5000 ms i zwolnieniu przycisku na aktualnym widoku pojawia się niewielki popup w stylu potwierdzenia ekranu domyślnego: „Jasność” z procentem i cienkim paskiem poziomu. Pozostałe informacje pozostają widoczne. Popup nie pokazuje czasu ani informacji o zapisie. Krótkie kliknięcia zmieniają jasność cyklicznie: 10%, 25%, 50%, 75%, 100%. Każde kliknięcie restartuje licznik bezczynności. Po 10 s bezczynności urządzenie zapisuje zmienioną wartość do emulowanego EEPROM, usuwa popup i odtwarza zasłonięte elementy widoku. Podczas regulacji nie działa automatyczny powrót do ekranu domyślnego. Domyślna jasność przy braku poprawnego zapisu: 75%. Jasność jest odczytywana przed wyświetleniem ekranu Pogoda. Automatyczny tryb nocny wdrożyć później (wg wschodu/zachodu słońca); przed wdrożeniem ustalić priorytet ręcznej regulacji i trybu automatycznego.
 
 ## 4. Nawigacja i ekrany
 
