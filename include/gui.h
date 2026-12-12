@@ -33,7 +33,8 @@ void drawWeatherIcon(Arduino_GFX &display, int16_t x, int16_t y,
                      uint8_t weatherCode, bool isDay);
 
 void begin(Arduino_GFX &display);
+void setBrightnessPercent(uint8_t percent);
 bool handleGesture(buttonManager::Gesture gesture);
-void update(bool wifiConnected, bool timeSynchronized);
+bool update(bool wifiConnected, bool timeSynchronized);
 uint8_t brightnessPercent();
 }

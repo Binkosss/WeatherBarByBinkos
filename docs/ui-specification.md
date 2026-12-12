@@ -29,20 +29,22 @@ Przycisk nie jest przełącznikiem bistabilnym. Wstępnie przyjąć aktywność 
 |---|---|
 | Pojedyncze krótkie dotknięcie | Następny ekran w zamkniętej pętli |
 | Podwójne krótkie dotknięcie | Powrót do Home po rozpoznaniu gestu |
-| Przytrzymanie przez 1 s | Jednorazowa zmiana poziomu jasności (cyklicznie) |
-| Brak aktywności przez 60 s | Powrót do Home |
+| Przytrzymanie przez 1000–2999 ms | Wejście w tryb regulacji jasności |
+| Przytrzymanie od 3000 ms | Przypięcie lub odpięcie ekranu |
+| Brak aktywności przez 60 s | Powrót do Home, jeżeli ekran nie jest przypięty |
 
 ### Rozpoznawanie gestów
 
 - Debounce: 30 ms; okno podwójnego dotknięcia: 300 ms od zwolnienia pierwszego dotknięcia. Wszystkie czasy jako stałe konfiguracyjne.
 - Pojedyncze dotknięcie wykonać dopiero po upływie okna dwukliku; podwójne dotknięcie nie może wcześniej przełączyć ekranu.
-- Przytrzymanie rozpoznać po 1000 ms, bez czekania na zwolnienie. Dalsze trzymanie i zwolnienie nie wywołują kolejnej akcji ani kliknięcia. Jeden gest = jedna akcja.
+- Przytrzymania klasyfikować po zwolnieniu przycisku. Jeden gest wywołuje jedną akcję; przytrzymanie nie generuje kliknięcia.
 - Obsługę realizować nieblokująco przy użyciu `millis()`, z uwzględnieniem przepełnienia licznika. Żadnego `delay()` na potrzeby obsługi przycisku.
 - Pojedyncze i podwójne kliknięcie raportować także wtedy, gdy jedynym dostępnym ekranem jest Home. Nawigacja obejmuje wyłącznie zaimplementowane ekrany.
+- Przypięcie blokuje automatyczny powrót do Home, lecz pozwala na ręczną nawigację. Niewielka pastelowa kłódka wskazuje przypięcie. Stan przypięcia pozostaje tylko w RAM.
 
 ### Jasność
 
-Proponowane poziomy ręczne: 10%, 25%, 50%, 75%, 100%. Każde przytrzymanie przez 1 s przechodzi jednorazowo do następnego poziomu. Po zmianie pokazać przez ok. 2 s mały komunikat z aktualnym procentem, bez zmiany widoku. W pierwszej wersji nie zapisywać jasności do Flash. Domyślna jasność startowa: 50%. Automatyczny tryb nocny wdrożyć później (wg wschodu/zachodu słońca); przed wdrożeniem ustalić priorytet ręcznej regulacji i trybu automatycznego.
+Po przytrzymaniu przez 1000–2999 ms wyświetla się minimalistyczny ekran BRIGHTNESS z procentem, paskiem poziomu i informacją o automatycznym zapisie. Krótkie kliknięcia zmieniają jasność cyklicznie: 10%, 25%, 50%, 75%, 100%. W tym trybie dwuklik oznacza dwa niezależne kliknięcia; pozostałe gesty są nieaktywne. Każde kliknięcie restartuje licznik bezczynności. Po 10 s bezczynności urządzenie zapisuje zmienioną wartość do emulowanego EEPROM i wraca do poprzedniego widoku. Podczas regulacji nie działa automatyczny powrót do Home. Domyślna jasność przy braku poprawnego zapisu: 75%. Jasność jest odczytywana przed wyświetleniem Home. Automatyczny tryb nocny wdrożyć później (wg wschodu/zachodu słońca); przed wdrożeniem ustalić priorytet ręcznej regulacji i trybu automatycznego.
 
 ## 4. Nawigacja i ekrany
 
@@ -66,7 +68,7 @@ START → HOME
          HOME
 
 Z każdego widoku: double tap → HOME
-Bez aktywności 60 s → HOME
+Bez aktywności 60 s → HOME (jeśli ekran nie jest przypięty)
 ```
 
 Brak automatycznej rotacji ekranów. Urządzenie po uruchomieniu pokazuje Home, także przed uzyskaniem danych sieciowych. Ekrany szczegółowe są dostępne wyłącznie na żądanie.

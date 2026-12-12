@@ -18,22 +18,22 @@ constexpr int16_t CLOCK_X = 9;
 constexpr int16_t CLOCK_Y = 23;
 constexpr int16_t CLOCK_CELL_WIDTH = 16;
 constexpr int16_t CLOCK_CELL_HEIGHT = 24;
-constexpr uint8_t BRIGHTNESS_LEVELS[] = {10, 25, 50, 75, 100};
 constexpr const char *WEEKDAYS[] = {"Nd", "Pn", "Wt", "Sr", "Cz", "Pt", "So"};
 
 Arduino_GFX *screen = nullptr;
 uint8_t currentView = HOME_VIEW;
-uint8_t brightnessIndex = 2;
+uint8_t brightnessIndex = 0;
+bool brightnessMode = false;
+bool screenPinned = false;
 Arduino_Canvas clockCanvas(CLOCK_CELL_WIDTH, CLOCK_CELL_HEIGHT, nullptr);
 bool clockCanvasReady = false;
 char displayedClock[6] = "";
 char displayedDate[20] = "";
-bool brightnessMessageVisible = false;
 bool lastWifiConnected = false;
 bool lastStale = false;
 bool lastHadWeather = false;
 bool lastWasDay = true;
-uint32_t brightnessMessageStartedAt = 0;
+uint32_t brightnessLastInteractionAt = 0;
 uint32_t lastInteractionAt = 0;
 uint32_t lastWeatherRevision = 0;
 time_t lastDisplayedMinute = -1;
@@ -83,6 +83,23 @@ bool isDaytime(const weatherManager::CurrentWeather &weather)
     return now >= weather.sunrise && now < weather.sunset;
 }
 
+void invalidateRenderedHome()
+{
+    // Po zmianie widoku zawartość LCD nie odpowiada już pamięci wyrenderowanych znaków.
+    memset(displayedClock, 0, sizeof(displayedClock));
+    displayedDate[0] = '\0';
+}
+
+void drawPinIndicator()
+{
+    screen->fillRect(82, 2, 14, 14, uiPalette::BACKGROUND);
+    if (screenPinned)
+    {
+        screen->drawRoundRect(87, 3, 5, 7, 2, uiPalette::HIGH_CLOUD);
+        screen->fillRoundRect(85, 8, 9, 6, 2, uiPalette::HIGH_CLOUD);
+    }
+}
+
 void drawClockCell(uint8_t index, char digit)
 {
     clockCanvas.fillScreen(uiPalette::BACKGROUND);
@@ -123,6 +140,7 @@ void drawClock(bool timeSynchronized)
     {
         screen->fillRect(0, 0, 98, 20, uiPalette::BACKGROUND);
         drawText(*screen, 4, 7, date, 1, uiPalette::SECONDARY);
+        drawPinIndicator();
         strcpy(displayedDate, date);
     }
 
@@ -195,14 +213,7 @@ void drawRight(bool wifiConnected, bool hasWeather, bool stale,
 {
     screen->fillRect(204, 0, 80, 76, uiPalette::BACKGROUND);
 
-    if (brightnessMessageVisible)
-    {
-        char brightness[12];
-        snprintf(brightness, sizeof(brightness), "JAS %u%%",
-                 static_cast<unsigned>(brightnessPercent()));
-        drawText(*screen, 233, 0, brightness, 1, uiPalette::SUN);
-    }
-    else if (!wifiConnected)
+    if (!wifiConnected)
     {
         drawText(*screen, 263, 0, "OFF", 1, uiPalette::SECONDARY);
     }
@@ -256,15 +267,43 @@ void drawHome(bool wifiConnected, bool timeSynchronized)
 {
     weatherManager::CurrentWeather weather = {};
     const bool hasWeather = weatherManager::getCurrent(weather);
+    const bool stale = weatherManager::isStale();
     screen->fillScreen(uiPalette::BACKGROUND);
-    displayedDate[0] = '\0';
-    displayedClock[0] = '\0';
+    invalidateRenderedHome();
     drawSeparator(*screen, 98, 10, 56);
     drawSeparator(*screen, 202, 10, 56);
     drawClock(timeSynchronized);
     drawText(*screen, 4, 60, "Gdynia", 1, uiPalette::SECONDARY);
     drawCenter(hasWeather, weather);
-    drawRight(wifiConnected, hasWeather, weatherManager::isStale(), weather);
+    drawRight(wifiConnected, hasWeather, stale, weather);
+    lastWifiConnected = wifiConnected;
+    lastHadWeather = hasWeather;
+    lastStale = stale;
+    lastWasDay = hasWeather && timeSynchronized && isDaytime(weather);
+    lastWeatherRevision = weatherManager::revision();
+    lastDisplayedMinute = timeSynchronized ? time(nullptr) / 60 : -1;
+}
+
+void drawBrightnessLevel()
+{
+    screen->fillRect(85, 23, 114, 28, uiPalette::BACKGROUND);
+    char percentage[6];
+    snprintf(percentage, sizeof(percentage), "%u%%", static_cast<unsigned>(brightnessPercent()));
+    const int16_t textWidth = strlen(percentage) * 18;
+    drawText(*screen, (284 - textWidth) / 2, 24, percentage, 3, uiPalette::PRIMARY);
+
+    screen->fillRect(52, 54, 180, 11, uiPalette::BACKGROUND);
+    screen->drawRect(52, 54, 180, 11, uiPalette::SEPARATOR);
+    screen->fillRect(55, 57, 174 * brightnessPercent() / 100, 5, uiPalette::HIGH_CLOUD);
+}
+
+void drawBrightnessScreen()
+{
+    invalidateRenderedHome();
+    screen->fillScreen(uiPalette::BACKGROUND);
+    drawText(*screen, 110, 7, "BRIGHTNESS", 1, uiPalette::SECONDARY);
+    drawBrightnessLevel();
+    drawText(*screen, 89, 68, "AUTO SAVE AFTER 10S", 1, uiPalette::SECONDARY);
 }
 }
 
@@ -377,10 +416,39 @@ void begin(Arduino_GFX &display)
 #endif
 }
 
+void setBrightnessPercent(uint8_t percent)
+{
+    for (uint8_t index = 0; index < sizeof(uiConfig::BRIGHTNESS_LEVELS); index++)
+    {
+        if (uiConfig::BRIGHTNESS_LEVELS[index] == percent)
+        {
+            brightnessIndex = index;
+            return;
+        }
+    }
+}
+
 bool handleGesture(buttonManager::Gesture gesture)
 {
     if (gesture == buttonManager::Gesture::None)
     {
+        return false;
+    }
+
+    if (brightnessMode)
+    {
+        if (gesture == buttonManager::Gesture::SingleTap)
+        {
+            brightnessIndex = (brightnessIndex + 1) % sizeof(uiConfig::BRIGHTNESS_LEVELS);
+            brightnessLastInteractionAt = millis();
+            drawBrightnessLevel();
+#if DEBUG_SETTINGS
+            Serial.print("[SETTINGS] Brightness: ");
+            Serial.print(brightnessPercent());
+            Serial.println('%');
+#endif
+            return true;
+        }
         return false;
     }
 
@@ -390,6 +458,7 @@ bool handleGesture(buttonManager::Gesture gesture)
         const uint8_t nextView = (currentView + 1) % VIEW_COUNT;
         if (nextView != currentView)
         {
+            screenPinned = false;
             currentView = nextView;
             drawHome(lastWifiConnected, lastDisplayedMinute >= 0);
         }
@@ -398,40 +467,66 @@ bool handleGesture(buttonManager::Gesture gesture)
     {
         if (currentView != HOME_VIEW)
         {
+            screenPinned = false;
             currentView = HOME_VIEW;
             drawHome(lastWifiConnected, lastDisplayedMinute >= 0);
         }
     }
     else if (gesture == buttonManager::Gesture::BrightnessHold)
     {
-        brightnessIndex = (brightnessIndex + 1) % (sizeof(BRIGHTNESS_LEVELS) / sizeof(BRIGHTNESS_LEVELS[0]));
-        brightnessMessageVisible = true;
-        brightnessMessageStartedAt = millis();
-        weatherManager::CurrentWeather weather = {};
-        const bool hasWeather = weatherManager::getCurrent(weather);
-        drawRight(lastWifiConnected, hasWeather, weatherManager::isStale(), weather);
-        return true;
+        brightnessMode = true;
+        brightnessLastInteractionAt = millis();
+        buttonManager::setBrightnessMode(true);
+        drawBrightnessScreen();
+#if DEBUG_SETTINGS
+        Serial.println("[SETTINGS] Brightness mode entered");
+#endif
+    }
+    else if (gesture == buttonManager::Gesture::PinHold)
+    {
+        screenPinned = !screenPinned;
+        drawPinIndicator();
+#if DEBUG_BUTTON
+        if (screenPinned)
+        {
+            Serial.println("[BUTTON] Screen pinned");
+        }
+        else
+        {
+            Serial.println("[BUTTON] Screen unpinned");
+        }
+#endif
     }
 
     return false;
 }
 
-void update(bool wifiConnected, bool timeSynchronized)
+bool update(bool wifiConnected, bool timeSynchronized)
 {
     const uint32_t now = millis();
-    if (currentView != HOME_VIEW &&
+    if (brightnessMode)
+    {
+        lastWifiConnected = wifiConnected;
+        if (!buttonManager::isPressed() &&
+            now - brightnessLastInteractionAt >= uiConfig::BRIGHTNESS_TIMEOUT_MS)
+        {
+            brightnessMode = false;
+            buttonManager::setBrightnessMode(false);
+            lastInteractionAt = now;
+            drawHome(wifiConnected, timeSynchronized);
+#if DEBUG_SETTINGS
+            Serial.println("[SETTINGS] Brightness mode exited");
+#endif
+            return true;
+        }
+        return false;
+    }
+
+    if (currentView != HOME_VIEW && !screenPinned &&
         now - lastInteractionAt >= uiConfig::HOME_TIMEOUT_MS)
     {
         currentView = HOME_VIEW;
         drawHome(wifiConnected, timeSynchronized);
-    }
-
-    bool messageExpired = false;
-    if (brightnessMessageVisible &&
-        now - brightnessMessageStartedAt >= uiConfig::BRIGHTNESS_MESSAGE_MS)
-    {
-        brightnessMessageVisible = false;
-        messageExpired = true;
     }
 
     const time_t minute = timeSynchronized ? time(nullptr) / 60 : -1;
@@ -458,7 +553,7 @@ void update(bool wifiConnected, bool timeSynchronized)
 
     if (weatherChanged ||
         hasWeather != lastHadWeather || stale != lastStale ||
-        wifiConnected != lastWifiConnected || messageExpired)
+        wifiConnected != lastWifiConnected)
     {
         drawRight(wifiConnected, hasWeather, stale, weather);
     }
@@ -466,10 +561,11 @@ void update(bool wifiConnected, bool timeSynchronized)
     lastHadWeather = hasWeather;
     lastStale = stale;
     lastWifiConnected = wifiConnected;
+    return false;
 }
 
 uint8_t brightnessPercent()
 {
-    return BRIGHTNESS_LEVELS[brightnessIndex];
+    return uiConfig::BRIGHTNESS_LEVELS[brightnessIndex];
 }
 }

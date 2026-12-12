@@ -7,9 +7,12 @@ enum class Gesture
     None,
     SingleTap,
     DoubleTap,
-    BrightnessHold
+    BrightnessHold,
+    PinHold
 };
 
 void begin();
 Gesture update();
+void setBrightnessMode(bool enabled);
+bool isPressed();
 }

@@ -13,13 +13,14 @@ bool rawPressed = false;
 bool stablePressed = false;
 bool waitingForSecondTap = false;
 bool secondTapStarted = false;
-bool longPressHandled = false;
+bool brightnessMode = false;
 uint32_t rawChangedAt = 0;
 uint32_t pressedAt = 0;
 uint32_t firstReleasedAt = 0;
 
-static_assert(uiConfig::DEBOUNCE_MS < uiConfig::DOUBLE_TAP_MS, "Invalid touch timing");
-static_assert(uiConfig::DOUBLE_TAP_MS < uiConfig::BRIGHTNESS_HOLD_MS, "Invalid hold timing");
+static_assert(uiConfig::BUTTON_DEBOUNCE_MS < uiConfig::BUTTON_DOUBLE_CLICK_MS, "Invalid touch timing");
+static_assert(uiConfig::BUTTON_DOUBLE_CLICK_MS < uiConfig::BUTTON_LONG_PRESS_MS, "Invalid hold timing");
+static_assert(uiConfig::BUTTON_LONG_PRESS_MS < uiConfig::BUTTON_VERY_LONG_PRESS_MS, "Invalid hold timing");
 }
 
 void begin()
@@ -31,7 +32,7 @@ void begin()
     pressedAt = rawChangedAt;
     waitingForSecondTap = false;
     secondTapStarted = false;
-    longPressHandled = false;
+    brightnessMode = false;
 #if DEBUG_BUTTON
     Serial.print("[BUTTON] Initialized: GP4, active ");
     Serial.print(hardware::TouchActiveHigh ? "HIGH" : "LOW");
@@ -51,18 +52,25 @@ Gesture update()
         rawChangedAt = now;
     }
 
-    if (rawPressed != stablePressed && now - rawChangedAt >= uiConfig::DEBOUNCE_MS)
+    if (rawPressed != stablePressed && now - rawChangedAt >= uiConfig::BUTTON_DEBOUNCE_MS)
     {
         stablePressed = rawPressed;
         if (stablePressed)
         {
             pressedAt = now;
-            longPressHandled = false;
             secondTapStarted = waitingForSecondTap &&
-                               rawChangedAt - firstReleasedAt <= uiConfig::DOUBLE_TAP_MS;
+                               rawChangedAt - firstReleasedAt <= uiConfig::BUTTON_DOUBLE_CLICK_MS;
 #if DEBUG_BUTTON
             Serial.println("[BUTTON] Pressed");
 #endif
+            if (waitingForSecondTap && !secondTapStarted)
+            {
+                waitingForSecondTap = false;
+#if DEBUG_BUTTON
+                Serial.println("[BUTTON] Single click");
+#endif
+                return Gesture::SingleTap;
+            }
         }
         else
         {
@@ -72,9 +80,34 @@ Gesture update()
             Serial.print(duration);
             Serial.println(" ms");
 #endif
-            if (longPressHandled)
+            if (brightnessMode)
             {
+                if (duration < uiConfig::BUTTON_LONG_PRESS_MS)
+                {
+#if DEBUG_BUTTON
+                    Serial.println("[BUTTON] Single click");
+#endif
+                    return Gesture::SingleTap;
+                }
                 return Gesture::None;
+            }
+            if (duration >= uiConfig::BUTTON_VERY_LONG_PRESS_MS)
+            {
+                waitingForSecondTap = false;
+                secondTapStarted = false;
+#if DEBUG_BUTTON
+                Serial.println("[BUTTON] Very long press");
+#endif
+                return Gesture::PinHold;
+            }
+            if (duration >= uiConfig::BUTTON_LONG_PRESS_MS)
+            {
+                waitingForSecondTap = false;
+                secondTapStarted = false;
+#if DEBUG_BUTTON
+                Serial.println("[BUTTON] Long press");
+#endif
+                return Gesture::BrightnessHold;
             }
             if (secondTapStarted)
             {
@@ -91,20 +124,8 @@ Gesture update()
         }
     }
 
-    if (stablePressed && !longPressHandled &&
-        now - pressedAt >= uiConfig::BRIGHTNESS_HOLD_MS)
-    {
-        longPressHandled = true;
-        waitingForSecondTap = false;
-        secondTapStarted = false;
-#if DEBUG_BUTTON
-        Serial.println("[BUTTON] Long press");
-#endif
-        return Gesture::BrightnessHold;
-    }
-
     if (waitingForSecondTap && !rawPressed && !stablePressed &&
-        now - firstReleasedAt > uiConfig::DOUBLE_TAP_MS)
+        now - firstReleasedAt > uiConfig::BUTTON_DOUBLE_CLICK_MS)
     {
         waitingForSecondTap = false;
 #if DEBUG_BUTTON
@@ -114,5 +135,17 @@ Gesture update()
     }
 
     return Gesture::None;
+}
+
+void setBrightnessMode(bool enabled)
+{
+    brightnessMode = enabled;
+    waitingForSecondTap = false;
+    secondTapStarted = false;
+}
+
+bool isPressed()
+{
+    return rawPressed || stablePressed;
 }
 }
