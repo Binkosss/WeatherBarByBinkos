@@ -55,6 +55,7 @@ bool wasConnected = false;
 uint32_t lastAttemptAt = 0;
 uint32_t lastSuccessAt = 0;
 bool lastAttemptFailed = false;
+uint32_t dataRevision = 0;
 
 struct LimitedResponse : Print
 {
@@ -474,6 +475,7 @@ void update(bool wifiConnected, bool timeSynchronized)
         hasWeather = true;
         lastAttemptFailed = false;
         lastSuccessAt = millis();
+        dataRevision++;
         printWeather(lastWeather);
     }
     else
@@ -481,5 +483,33 @@ void update(bool wifiConnected, bool timeSynchronized)
         lastAttemptFailed = true;
         Serial.println("Weather retry in 30 seconds; keeping last valid data");
     }
+}
+
+bool getCurrent(CurrentWeather &weather)
+{
+    if (!hasWeather)
+    {
+        return false;
+    }
+
+    weather.temperature = lastWeather.temperature;
+    weather.apparentTemperature = lastWeather.apparentTemperature;
+    weather.humidity = lastWeather.humidity;
+    weather.weatherCode = lastWeather.weatherCode;
+    weather.windSpeed = lastWeather.windSpeed;
+    weather.sunrise = lastWeather.daily[0].sunrise;
+    weather.sunset = lastWeather.daily[0].sunset;
+    return true;
+}
+
+bool isStale()
+{
+    return hasWeather && (lastAttemptFailed ||
+        millis() - lastSuccessAt >= 2 * weatherConfig::WEATHER_UPDATE_INTERVAL_MS);
+}
+
+uint32_t revision()
+{
+    return dataRevision;
 }
 }

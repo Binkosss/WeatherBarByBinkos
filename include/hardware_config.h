@@ -11,6 +11,8 @@ constexpr int8_t Cs = 17;
 constexpr int8_t Reset = 20;
 constexpr int8_t Dc = 21;
 constexpr int8_t Backlight = 22;
+constexpr int8_t TouchButton = 4;
+constexpr bool TouchActiveHigh = true;
 
 constexpr int16_t NativeWidth = 76;
 constexpr int16_t NativeHeight = 284;

@@ -1,0 +1,189 @@
+# WeatherBar — specyfikacja GUI i sterowania
+
+**Wersja:** 1.0 | **Status:** koncepcja do wdrożenia etapami  
+
+## 1. Cel i zasady projektu
+
+WeatherBar jest niewielkim urządzeniem biurkowym (Desk Buddy), które stale pokazuje aktualną pogodę. Użytkownik ma odczytać najważniejsze informacje jednym spojrzeniem, a po dotknięciu przycisku uzyskać szczegóły i wykresy. Interfejs ma być spokojny, minimalistyczny i nie rozpraszać podczas pracy przy komputerze.
+
+
+Przed implementacją należy przeczytać `AGENTS.md` i `.specify/memory/constitution.md`. Kod C++ ma być prosty, w stylu Allman, z opisowymi nazwami angielskimi i polskimi komentarzami. Nie wprowadzać zbędnych klas, frameworków GUI, wielowątkowości ani dodatkowych zależności. Nie zmieniać działającego LCD, Wi-Fi, NTP i API poza zakresem koniecznym do realizacji danego etapu.
+
+## 2. Sprzęt
+
+| Element | Parametr |
+|---|---|
+| MCU | Raspberry Pi Pico W / RP2040 |
+| Środowisko | PlatformIO, Arduino-Pico (Earle Philhower) |
+| LCD | ST7789P3, 76 × 284 px natywnie, 284 × 76 px poziomo |
+| Biblioteka LCD | Istniejąca Arduino_GFX |
+| Orientacja, SPI, offsety, PWM | Zachować działającą konfigurację projektu |
+| Przycisk | Jeden chwilowy przycisk dotykowy z cyfrowym wyjściem 0/1 |
+| GPIO przycisku | GP4 (GPIO4, fizyczny pin 6 Pico W) |
+
+Przycisk nie jest przełącznikiem bistabilnym. Wstępnie przyjąć aktywność stanem HIGH, a polaryzację udostępnić jako stałą konfiguracyjną. Potwierdzić ją podczas testu sprzętowego. GP4 skonfigurować jako wejście; sposób podciągania dobrać do typu wyjścia modułu (dla wyjścia push-pull wystarczy INPUT). Sygnał na wejściu Pico musi być zgodny z logiką 3,3 V. Nie używać wewnętrznych peryferiów dotykowych ani dodatkowych GPIO.
+
+## 3. Sterowanie jednym przyciskiem
+
+| Gest | Działanie |
+|---|---|
+| Pojedyncze krótkie dotknięcie | Następny ekran w zamkniętej pętli |
+| Podwójne krótkie dotknięcie | Natychmiastowy powrót do Home po rozpoznaniu gestu; wyłączenie przypięcia |
+| Przytrzymanie od 1,5 s do poniżej 4 s | Przypięcie / odpięcie aktualnego ekranu |
+| Przytrzymanie co najmniej 4 s | Zmiana poziomu jasności (cyklicznie) |
+| Brak aktywności przez 60 s | Powrót do Home, chyba że ekran jest przypięty |
+
+### Rozpoznawanie gestów
+
+- Proponowany debounce: 40 ms; okno podwójnego dotknięcia: 350 ms od zwolnienia pierwszego dotknięcia. Wszystkie czasy jako stałe konfiguracyjne.
+- Pojedyncze dotknięcie wykonać dopiero po upływie okna dwukliku; podwójne dotknięcie nie może wcześniej przełączyć ekranu.
+- Przytrzymanie klasyfikować przy zwolnieniu przycisku. Długie przytrzymanie nie może dodatkowo wykonać krótszego przytrzymania ani kliknięcia. Jeden gest = jedna akcja. Po rozpoznaniu gestu wyczyścić jego stan.
+- Obsługę realizować nieblokująco przy użyciu `millis()`, z uwzględnieniem przepełnienia licznika. Żadnego `delay()` na potrzeby obsługi przycisku.
+- Przypięcie dotyczy aktualnego widoku; ręczne przejście do innego widoku usuwa przypięcie. Na Home przypinanie nie jest potrzebne. Po odpięciu odliczyć ponownie 60 s.
+- Mała ikona pinezki potwierdza przypięcie. Opcjonalny subtelny wskaźnik numeru ekranu pojawia się na chwilę podczas nawigacji, nie stale.
+- Przy długim przytrzymaniu można pokazać dyskretny komunikat o przewidywanej funkcji, ale nie wykonywać akcji przed zwolnieniem.
+
+### Jasność
+
+Proponowane poziomy ręczne: 10%, 25%, 50%, 75%, 100%. Każde przytrzymanie ≥4 s przechodzi do następnego poziomu. Po zmianie pokazać przez ok. 2 s mały komunikat z aktualnym procentem, bez zmiany widoku. W pierwszej wersji nie zapisywać jasności ani przypięcia do Flash. Domyślna jasność startowa: 50%. Automatyczny tryb nocny wdrożyć później (wg wschodu/zachodu słońca); przed wdrożeniem ustalić priorytet ręcznej regulacji i trybu automatycznego.
+
+## 4. Nawigacja i ekrany
+
+```text
+START → HOME
+          ↓ tap
+        HOURLY
+          ↓ tap
+        TEMPERATURE
+          ↓ tap
+        PRECIPITATION
+          ↓ tap
+        CLOUD LAYERS
+          ↓ tap
+        DAILY
+          ↓ tap
+        WIND
+          ↓ tap
+        DETAILS
+          ↓ tap
+         HOME
+
+Z każdego widoku: double tap → HOME
+Bez aktywności 60 s → HOME (z wyjątkiem przypiętego widoku)
+```
+
+Brak automatycznej rotacji ekranów. Urządzenie po uruchomieniu pokazuje Home, także przed uzyskaniem danych sieciowych. Ekrany szczegółowe są dostępne wyłącznie na żądanie.
+
+### 01 — Home (widok domyślny)
+
+- Po lewej: godzina HH:MM, mała data i miejscowość.
+- Środek: duża ikona aktualnej pogody oraz aktualna temperatura z jednym miejscem po przecinku.
+- Pod temperaturą: temperatura odczuwalna.
+- Po prawej: małe ikony i wartości wilgotności, prędkości wiatru oraz wschodu/zachodu słońca. Jeżeli miejsce okaże się niewystarczające, wschód/zachód pozostawić wyłącznie w Details, a nie zmniejszać głównej temperatury.
+- Proponowany podział szerokości: 0–79 px czas i miejscowość, 80–201 px ikona i temperatura, 202–283 px wskaźniki pomocnicze. To punkt wyjścia do dostrojenia na fizycznym LCD.
+- Temperatura i godzina są najważniejsze. Nie dodawać stale wyświetlanych tytułów, zbędnych ramek ani sekund zegara.
+
+### 02 — Hourly
+
+Sześć równych kolumn (ok. 47 px każda). Każda zawiera godzinę, ikonę pogody, temperaturę i prawdopodobieństwo opadów. Pierwsza kolumna odpowiada najbliższej pełnej godzinie w przyszłości; nie prezentować przeszłych godzin jako przyszłej prognozy. Separatory bardzo subtelne. Bez dużego nagłówka zabierającego miejsce.
+
+### 03 — Temperature
+
+Wykres temperatury w następnych 24 h. Po lewej kompaktowy opis i min./maks. z prezentowanego przedziału. Po prawej linia z delikatnym wypełnieniem, 24 punkty i subtelna siatka; etykiety godzin co 3–4 h. Zachować rzeczywiste wartości ujemne, uwzględniać 0°C, jeżeli mieści się w zakresie. Nie używać interpolacji tworzącej sztuczne ekstremum. Przy stałej temperaturze zapewnić niezerowy zakres osi Y.
+
+### 04 — Precipitation
+
+Wykres słupkowy prawdopodobieństwa opadów na 24 h (24 słupki, zakres osi Y 0–100%). Po lewej maksimum z przedziału. Etykiety czasu wspólne stylistycznie z Temperature. Jednoznacznie oznaczać procenty; nie mylić prawdopodobieństwa z ilością opadów w mm.
+
+### 05 — Cloud Layers
+
+Miniaturowy meteogram inspirowany ICM Meteo, z trzema niezależnymi rzędami zachmurzenia (wysokie, średnie, niskie) na kolejne 24 h. Każdy rząd składa się z 24 segmentów, po jednym na godzinę. Intensywność pastelowego koloru rośnie proporcjonalnie do zachmurzenia 0–100%; 0% oznacza prawie czarne tło, 100% jasny kolor warstwy. Brak danych oznaczać inaczej niż 0% (np. cienkim krzyżykiem). Wspólna oś czasu, czytelne skrócone etykiety warstw. Bez sumowania procentów trzech warstw. Dane pochodzą z Open-Meteo, nie z ICM; grafika jest inspiracją, nie identyczną prognozą.
+
+### 06 — Daily
+
+Pięć równych kolumn (ok. 56 px każda). Dzień tygodnia i data, ikona prognozy, minimalna i maksymalna temperatura. Uwzględnić bieżący dzień i kolejne cztery dni zgodnie z obecnym API. Dzień wyznaczać z rzeczywistej daty lokalnej; nie kopiować dat z grafiki referencyjnej.
+
+### 07 — Wind
+
+Po lewej aktualna prędkość w km/h oraz kierunek (skrót kompasowy lub stopnie). Po prawej wykres godzinowej prędkości wiatru na 24 h, subtelna miętowa linia i wypełnienie. Kierunek meteorologiczny oznacza kierunek, z którego wieje wiatr. Bez sztucznych danych.
+
+### 08 — Details
+
+Cztery zbliżone wielkością sekcje: wilgotność (%), ciśnienie (hPa), wschód (HH:MM), zachód (HH:MM). Dla ciśnienia zastosować ciśnienie zredukowane do poziomu morza (`pressure_msl`) i jednoznacznie je opisać, np. MSL. Wartości w jednej hierarchii typograficznej z małymi ikonami. Nie wyświetlać zbędnych opisów kosztem czytelności.
+
+## 5. Styl graficzny
+
+| Rola | Kolor HEX |
+|---|---|
+| Tło | `#080B10` |
+| Tekst główny | `#E2E8F0` |
+| Tekst pomocniczy | `#94A3B8` |
+| Chłód / temperatura niska | `#A5D8F3` |
+| Ciepło / temperatura wysoka | `#F4C7A1` |
+| Słońce | `#F5D98B` |
+| Zachmurzenie wysokie | `#C4B5FD` |
+| Zachmurzenie średnie | `#94B9E0` |
+| Zachmurzenie niskie / opady | `#A5D8F3` |
+| Wiatr | `#A7DFC4` |
+| Separatory / siatka | `#252D38` |
+
+- Konwersja palety do RGB565. Kolory pomocnicze stosować oszczędnie; większość tekstu pozostaje neutralna.
+- Ikony pogody spójne, proste, pastelowe. Obsłużyć kody WMO oraz stan nieznany. Słońce/księżyc dobierać z `is_day`, jeżeli dostępne, lub na podstawie poprawnych czasów wschodu/zachodu. Nie używać słońca przy pełnym zachmurzeniu WMO 3.
+- Proponowana wysokość tekstu głównego 22–30 px, wartości pomocniczych 10–14 px, etykiet 8–10 px. Sprawdzić rzeczywiste wymiary fontów i szerokość najdłuższych wartości, np. `-15.5°C`, `100%`, `1032 hPa`.
+- UI po polsku, krótkie etykiety. Preferować font obsługujący polskie znaki i symbol stopnia; jeśli brak glifów, zastosować konsekwentnie krótkie etykiety ASCII, zamiast wyświetlać uszkodzone znaki.
+- Brak migających elementów, jaskrawych ostrzeżeń, nadmiernych gradientów i ozdobnych ramek. Nie kopiować renderowanej obudowy do grafiki na LCD.
+- Subtelne animacje ikon są późniejszym, opcjonalnym etapem. Brak ciągłej animacji wykresów lub przejść, które rozpraszają użytkownika.
+
+## 6. Dane pogodowe i stany połączenia
+
+Istniejąca integracja Open-Meteo dostarcza temperaturę, odczuwalną, wilgotność, kod WMO, wiatr aktualny, prawdopodobieństwo opadów, prognozę godzinową 24 h, dzienną 5 dni i wschód/zachód słońca. Nie zmieniać sprawdzonej obsługi HTTPS, NTP, retry ani parsowania poza koniecznym rozszerzeniem.
+
+Dane do dodania w odpowiednim etapie:
+
+| Widok | Dodatkowe pola Open-Meteo |
+|---|---|
+| Cloud Layers | `hourly=cloud_cover_low,cloud_cover_mid,cloud_cover_high` |
+| Wind | `hourly=wind_speed_10m` |
+| Details | `current=pressure_msl` |
+| Home / ikony nocne (opcjonalnie) | `current=is_day`, opcjonalnie `hourly=is_day` |
+
+Pola dodawać do istniejącej listy parametrów API, nie zastępować dotychczas pobieranych danych. Zachować godzinowe znaczniki czasu, właściwą strefę Europe/Warsaw i zgodność indeksów wszystkich serii. Rozszerzenie JSON zweryfikować względem istniejącego limitu odpowiedzi i pamięci RAM. Nie pobierać dodatkowych danych dla funkcji jeszcze nieimplementowanych bez uzasadnienia.
+
+- Start: Home z placeholderami `--` dla nieznanych wartości. Nie wyświetlać 0°C lub 0% jako zastępnika braku danych.
+- Brak NTP: `--:--` do uzyskania wiarygodnego czasu.
+- Błąd API lub brak Wi-Fi: zachować ostatnią poprawną prognozę i pokazać dyskretny wskaźnik nieaktualnych danych / połączenia. Nie zastępować danych ekranem błędu.
+- Wykresy korzystają z rzeczywistych znaczników czasu; nie przesuwać starych danych tak, jakby były nową prognozą.
+- Po odzyskaniu połączenia aktualizować dane automatycznie zgodnie z istniejącą logiką. Nie wykonywać nowego zapytania przy każdym przełączeniu ekranu.
+- Domyślna aktualizacja pogody: zgodnie z obecnym firmware (15 min); zegar odświeżać przy zmianie minuty.
+
+## 7. Implementacja i wydajność
+
+- Wydzielić prostą obsługę przycisku i interfejsu GUI; zachować przejrzysty `main.cpp` oraz obecne moduły komunikacyjne. Nazwy i liczba plików powinny pasować do istniejącego projektu.
+- Oddzielić rysowanie od pobierania danych. GUI korzysta z ostatnich poprawnych danych przechowywanych przez moduł pogody.
+- Nie czyścić i nie rysować całego ekranu w każdej iteracji `loop()`. Pełne przerysowanie przy zmianie widoku, aktualizacja zmienionych obszarów przy zmianie danych lub minuty. Zachować brak migotania.
+- Pełny bufor RGB565 ma 284 × 76 × 2 = 43 168 B (~42,16 KiB). Na RP2040 RAM jest współdzielony z obsługą Wi-Fi/TLS i JSON. Preferować bezpośrednie rysowanie i małe bufory lokalne; pełny framebuffer tylko po uzasadnieniu zużycia pamięci. Nie stosować podwójnego pełnego buforowania bez potrzeby.
+- Zachować responsywność sterowania. Istniejące synchroniczne operacje sieciowe mogą chwilowo blokować pętlę; nie deklarować pełnej nieblokującej obsługi bez weryfikacji. Nie dodawać wielowątkowości bez zgody.
+- Nie zmieniać pinów LCD, jego polaryzacji podświetlenia ani biblioteki. Jedynym nowym pinem jest GP4.
+- Nie dodawać KP, zorzy polarnej ani pozostałych funkcji AstroPanelu. Są poza obecnym zakresem.
+
+## 8. Plan wdrożenia
+
+Dokument definiuje docelowe GUI, ale nie jest poleceniem implementacji wszystkich funkcji jednocześnie. Każdy etap wymaga osobnego polecenia użytkownika.
+
+| Etap | Zakres | Kryterium odbioru |
+|---|---|---|
+| GUI-1 | Home, wspólna paleta, podstawowe ikony i obsługa GP4, nawigacja | Home czytelny na LCD, gesty rozpoznawane bez konfliktów, działają Wi-Fi/NTP/API |
+| GUI-2 | Hourly, Temperature, Precipitation, Daily | Poprawne wartości i osie czasu, pełne dopasowanie do LCD |
+| GUI-3 | Cloud Layers, Wind, Details; rozszerzenie API | Rzeczywiste dane nowych pól, czytelne wykresy, poprawna obsługa braku danych |
+| GUI-4 | Dopieszczenie jasności, tryb nocny, opcjonalne animacje, stany offline | Spokojny wygląd, brak migotania, przewidywalne sterowanie |
+| GUI-5 | Test długotrwały i końcowy odbiór sprzętowy | Stabilność aktualizacji, reconnect, brak zawieszeń i regresji |
+
+W GUI-1 nawigować wyłącznie między faktycznie zaimplementowanymi ekranami. Nie dodawać pustych stron w finalnym firmware. Jeżeli potrzebny jest tymczasowy drugi widok do ręcznego testu nawigacji, ustalić to w poleceniu dla danego etapu. Istniejący cykl testowy LCD nie powinien automatycznie uruchamiać się w docelowym GUI; zachować go jako osobny tryb tylko jeżeli użytkownik tego potrzebuje.
+
+## 9. Zasady weryfikacji i współpracy z Codexem
+
+- Jedna kompilacja kontrolna na etap, powtórzenie tylko po poprawieniu błędów.
+- Bez wgrywania firmware, uruchamiania portu szeregowego i rozbudowanych testów automatycznych bez zgody użytkownika.
+- Użytkownik wykonuje testy fizyczne: wygląd, czytelność, rzeczywiste działanie GP4, PWM i gestów.
+- Przed zakończeniem danego etapu podać krótko zmienione pliki, wynik kompilacji, nieweryfikowane elementy i decyzje wymagające akceptacji. Nie deklarować wyniku testu sprzętowego bez potwierdzenia użytkownika.
+- Ograniczyć zużycie tokenów i nie refaktoryzować niezwiązanej części projektu.
