@@ -3,6 +3,8 @@
 #include <time.h>
 
 #include "gui.h"
+#include "debug_config.h"
+#include "FreeSansBold10pt7b.h"
 #include "ui_config.h"
 #include "weather_manager.h"
 
@@ -12,13 +14,20 @@ namespace
 {
 constexpr uint8_t HOME_VIEW = 0;
 constexpr uint8_t VIEW_COUNT = 1;
+constexpr int16_t CLOCK_X = 9;
+constexpr int16_t CLOCK_Y = 23;
+constexpr int16_t CLOCK_CELL_WIDTH = 16;
+constexpr int16_t CLOCK_CELL_HEIGHT = 24;
 constexpr uint8_t BRIGHTNESS_LEVELS[] = {10, 25, 50, 75, 100};
 constexpr const char *WEEKDAYS[] = {"Nd", "Pn", "Wt", "Sr", "Cz", "Pt", "So"};
 
 Arduino_GFX *screen = nullptr;
 uint8_t currentView = HOME_VIEW;
 uint8_t brightnessIndex = 2;
-bool pinned = false;
+Arduino_Canvas clockCanvas(CLOCK_CELL_WIDTH, CLOCK_CELL_HEIGHT, nullptr);
+bool clockCanvasReady = false;
+char displayedClock[6] = "";
+char displayedDate[20] = "";
 bool brightnessMessageVisible = false;
 bool lastWifiConnected = false;
 bool lastStale = false;
@@ -74,28 +83,68 @@ bool isDaytime(const weatherManager::CurrentWeather &weather)
     return now >= weather.sunrise && now < weather.sunset;
 }
 
+void drawClockCell(uint8_t index, char digit)
+{
+    clockCanvas.fillScreen(uiPalette::BACKGROUND);
+    clockCanvas.setFont(&FreeSansBold10pt7b);
+    clockCanvas.setTextSize(1);
+    clockCanvas.setTextColor(uiPalette::PRIMARY);
+    char glyph[2] = {digit, '\0'};
+    int16_t boundsX;
+    int16_t boundsY;
+    uint16_t boundsWidth;
+    uint16_t boundsHeight;
+    clockCanvas.getTextBounds(glyph, 0, 0, &boundsX, &boundsY,
+                              &boundsWidth, &boundsHeight);
+    const int16_t cursorX = (CLOCK_CELL_WIDTH - boundsWidth) / 2 - boundsX;
+    const int16_t cursorY = (CLOCK_CELL_HEIGHT - boundsHeight) / 2 - boundsY;
+    clockCanvas.setCursor(cursorX, cursorY);
+    clockCanvas.print(glyph);
+    screen->draw16bitRGBBitmap(CLOCK_X + index * CLOCK_CELL_WIDTH, CLOCK_Y,
+                               clockCanvas.getFramebuffer(), CLOCK_CELL_WIDTH,
+                               CLOCK_CELL_HEIGHT);
+}
+
 void drawClock(bool timeSynchronized)
 {
-    screen->fillRect(0, 0, 98, 76, uiPalette::BACKGROUND);
-    if (!timeSynchronized)
-    {
-        drawText(*screen, 4, 7, "--.--", 1, uiPalette::SECONDARY);
-        drawText(*screen, 4, 24, "--:--", 3, uiPalette::PRIMARY);
-    }
-    else
+    char date[20] = "--.--";
+    char clock[6] = "--:--";
+    if (timeSynchronized)
     {
         const time_t now = time(nullptr);
         tm localTime;
         localtime_r(&now, &localTime);
-        char date[20];
         snprintf(date, sizeof(date), "%s %02d.%02d", WEEKDAYS[localTime.tm_wday],
                  localTime.tm_mday, localTime.tm_mon + 1);
-        char clock[6];
         snprintf(clock, sizeof(clock), "%02d:%02d", localTime.tm_hour, localTime.tm_min);
-        drawText(*screen, 4, 7, date, 1, uiPalette::SECONDARY);
-        drawText(*screen, 4, 24, clock, 3, uiPalette::PRIMARY);
     }
-    drawText(*screen, 4, 60, "Gdynia", 1, uiPalette::SECONDARY);
+
+    if (strcmp(date, displayedDate) != 0)
+    {
+        screen->fillRect(0, 0, 98, 20, uiPalette::BACKGROUND);
+        drawText(*screen, 4, 7, date, 1, uiPalette::SECONDARY);
+        strcpy(displayedDate, date);
+    }
+
+    if (!clockCanvasReady)
+    {
+        if (strcmp(clock, displayedClock) != 0)
+        {
+            screen->fillRect(4, CLOCK_Y, 90, CLOCK_CELL_HEIGHT, uiPalette::BACKGROUND);
+            drawText(*screen, 4, CLOCK_Y, clock, 3, uiPalette::PRIMARY);
+            strcpy(displayedClock, clock);
+        }
+        return;
+    }
+
+    for (uint8_t index = 0; index < 5; index++)
+    {
+        if (clock[index] != displayedClock[index])
+        {
+            drawClockCell(index, clock[index]);
+        }
+    }
+    strcpy(displayedClock, clock);
 }
 
 void drawCenter(bool hasWeather, const weatherManager::CurrentWeather &weather)
@@ -208,9 +257,12 @@ void drawHome(bool wifiConnected, bool timeSynchronized)
     weatherManager::CurrentWeather weather = {};
     const bool hasWeather = weatherManager::getCurrent(weather);
     screen->fillScreen(uiPalette::BACKGROUND);
+    displayedDate[0] = '\0';
+    displayedClock[0] = '\0';
     drawSeparator(*screen, 98, 10, 56);
     drawSeparator(*screen, 202, 10, 56);
     drawClock(timeSynchronized);
+    drawText(*screen, 4, 60, "Gdynia", 1, uiPalette::SECONDARY);
     drawCenter(hasWeather, weather);
     drawRight(wifiConnected, hasWeather, weatherManager::isStale(), weather);
 }
@@ -310,8 +362,19 @@ void drawWeatherIcon(Arduino_GFX &display, int16_t x, int16_t y,
 void begin(Arduino_GFX &display)
 {
     screen = &display;
+    screen->setTextWrap(false);
+    clockCanvasReady = clockCanvas.begin() && clockCanvas.getFramebuffer() != nullptr;
+    if (!clockCanvasReady)
+    {
+#if DEBUG_ERRORS
+        Serial.println("[GUI] Clock canvas allocation failed");
+#endif
+    }
     lastInteractionAt = millis();
     drawHome(false, false);
+#if DEBUG_GUI
+    Serial.println("[GUI] Home ready");
+#endif
 }
 
 bool handleGesture(buttonManager::Gesture gesture)
@@ -328,24 +391,15 @@ bool handleGesture(buttonManager::Gesture gesture)
         if (nextView != currentView)
         {
             currentView = nextView;
-            pinned = false;
             drawHome(lastWifiConnected, lastDisplayedMinute >= 0);
         }
     }
     else if (gesture == buttonManager::Gesture::DoubleTap)
     {
-        if (currentView != HOME_VIEW || pinned)
-        {
-            currentView = HOME_VIEW;
-            pinned = false;
-            drawHome(lastWifiConnected, lastDisplayedMinute >= 0);
-        }
-    }
-    else if (gesture == buttonManager::Gesture::PinHold)
-    {
         if (currentView != HOME_VIEW)
         {
-            pinned = !pinned;
+            currentView = HOME_VIEW;
+            drawHome(lastWifiConnected, lastDisplayedMinute >= 0);
         }
     }
     else if (gesture == buttonManager::Gesture::BrightnessHold)
@@ -365,7 +419,7 @@ bool handleGesture(buttonManager::Gesture gesture)
 void update(bool wifiConnected, bool timeSynchronized)
 {
     const uint32_t now = millis();
-    if (currentView != HOME_VIEW && !pinned &&
+    if (currentView != HOME_VIEW &&
         now - lastInteractionAt >= uiConfig::HOME_TIMEOUT_MS)
     {
         currentView = HOME_VIEW;

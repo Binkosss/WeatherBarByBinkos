@@ -8,6 +8,7 @@
 #include "weather_ca.h"
 #include "weather_config.h"
 #include "weather_manager.h"
+#include "debug_config.h"
 
 namespace weatherManager
 {
@@ -230,6 +231,7 @@ bool readForecast(JsonDocument &document, WeatherData &candidate)
     return true;
 }
 
+#if DEBUG_WEATHER_DATA
 void printTime(time_t value, const char *format)
 {
     tm localTime;
@@ -291,6 +293,7 @@ void printWeather(const WeatherData &weather)
         Serial.println();
     }
 }
+#endif
 
 bool fetchWeather(WeatherData &candidate)
 {
@@ -314,16 +317,21 @@ bool fetchWeather(WeatherData &candidate)
 
     if (!http.begin(client, url))
     {
+#if DEBUG_ERRORS
         Serial.println("Weather HTTPS setup failed");
+#endif
         return false;
     }
 
     // Domyślne 15 s na TLS jest potrzebne Pico W; odczyt danych nadal ma timeout 5 s.
     const int statusCode = http.GET();
+#if DEBUG_WEATHER
     Serial.print("Weather HTTP status: ");
     Serial.println(statusCode);
+#endif
     if (statusCode != HTTP_CODE_OK)
     {
+#if DEBUG_ERRORS
         if (statusCode < 0)
         {
             Serial.print("Weather connection error: ");
@@ -342,17 +350,22 @@ bool fetchWeather(WeatherData &candidate)
                 Serial.println(tlsError);
             }
         }
+#endif
         http.end();
         return false;
     }
 
     const int contentLength = http.getSize();
+#if DEBUG_WEATHER
     Serial.print("Weather declared bytes: ");
     Serial.println(contentLength);
+#endif
     if (contentLength > static_cast<int>(weatherConfig::MAX_JSON_BYTES))
     {
+#if DEBUG_ERRORS
         Serial.println("Weather received bytes: 0 (body skipped)");
         Serial.println("Weather response exceeds size limit");
+#endif
         http.end();
         return false;
     }
@@ -361,34 +374,44 @@ bool fetchWeather(WeatherData &candidate)
     response.tooLarge = false;
     // HTTPClient usuwa kodowanie chunked przed zapisem do ograniczonego bufora.
     const int received = http.writeToPrint(&response);
+#if DEBUG_WEATHER
     Serial.print("Weather received bytes: ");
     if (response.tooLarge)
     {
         Serial.print("more than ");
     }
     Serial.println(response.bytesReceived);
+#endif
     if (response.tooLarge)
     {
+#if DEBUG_ERRORS
         Serial.println("Weather response exceeds size limit");
+#endif
         http.end();
         return false;
     }
     if (received < 0)
     {
+#if DEBUG_ERRORS
         Serial.print("Weather body error: ");
         Serial.println(HTTPClient::errorToString(received));
+#endif
         http.end();
         return false;
     }
     if (received == 0)
     {
+#if DEBUG_ERRORS
         Serial.println("Weather body error: empty response");
+#endif
         http.end();
         return false;
     }
     if (contentLength >= 0 && received != contentLength)
     {
+#if DEBUG_ERRORS
         Serial.println("Weather response length mismatch");
+#endif
         http.end();
         return false;
     }
@@ -417,8 +440,10 @@ bool fetchWeather(WeatherData &candidate)
         DeserializationOption::Filter(filter), DeserializationOption::NestingLimit(4));
     http.end();
 
+#if DEBUG_WEATHER
     Serial.print("Weather JSON parse: ");
     Serial.println(error.c_str());
+#endif
     if (error)
     {
         return false;
@@ -426,7 +451,9 @@ bool fetchWeather(WeatherData &candidate)
 
     if (!readForecast(document, candidate))
     {
+#if DEBUG_ERRORS
         Serial.println("Weather API data invalid");
+#endif
         return false;
     }
 
@@ -441,7 +468,9 @@ void update(bool wifiConnected, bool timeSynchronized)
     {
         if (wasConnected && hasWeather)
         {
+#if DEBUG_WEATHER
             Serial.println("Weather offline: keeping last valid data in RAM");
+#endif
         }
         wasConnected = false;
         return;
@@ -469,19 +498,35 @@ void update(bool wifiConnected, bool timeSynchronized)
 
     lastAttemptAt = now;
     WeatherData candidate;
-    if (fetchWeather(candidate))
+#if DEBUG_PERFORMANCE
+    const uint32_t fetchStartedAt = millis();
+#endif
+    const bool fetchSucceeded = fetchWeather(candidate);
+#if DEBUG_PERFORMANCE
+    Serial.print("[PERF] Weather fetch: ");
+    Serial.print(millis() - fetchStartedAt);
+    Serial.println(" ms");
+#endif
+    if (fetchSucceeded)
     {
         lastWeather = candidate;
         hasWeather = true;
         lastAttemptFailed = false;
         lastSuccessAt = millis();
         dataRevision++;
+#if DEBUG_WEATHER
+        Serial.println("Weather data updated");
+#endif
+#if DEBUG_WEATHER_DATA
         printWeather(lastWeather);
+#endif
     }
     else
     {
         lastAttemptFailed = true;
+#if DEBUG_WEATHER
         Serial.println("Weather retry in 30 seconds; keeping last valid data");
+#endif
     }
 }
 

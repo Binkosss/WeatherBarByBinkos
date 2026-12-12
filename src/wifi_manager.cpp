@@ -2,6 +2,7 @@
 #include <WiFi.h>
 
 #include "secrets.h"
+#include "debug_config.h"
 #include "weather_config.h"
 #include "wifi_manager.h"
 
@@ -18,7 +19,9 @@ void begin()
 {
     WiFi.mode(WIFI_STA);
     lastAttemptAt = millis() - weatherConfig::WIFI_RETRY_INTERVAL_MS;
+#if DEBUG_WIFI
     Serial.println("Wi-Fi STA ready");
+#endif
 }
 
 void update()
@@ -30,8 +33,10 @@ void update()
     {
         if (!wasConnected)
         {
+#if DEBUG_WIFI
             Serial.print("Wi-Fi connected, IP: ");
             Serial.println(WiFi.localIP());
+#endif
         }
         wasConnected = true;
         connecting = false;
@@ -40,7 +45,9 @@ void update()
 
     if (wasConnected)
     {
+#if DEBUG_WIFI
         Serial.println("Wi-Fi disconnected");
+#endif
         wasConnected = false;
     }
 
@@ -56,7 +63,9 @@ void update()
 
     lastAttemptAt = now;
     connecting = true;
+#if DEBUG_WIFI
     Serial.println("Wi-Fi connecting");
+#endif
     WiFi.beginNoBlock(WIFI_SSID, WIFI_PASSWORD);
 }
 

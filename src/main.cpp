@@ -2,6 +2,7 @@
 #include <Arduino_GFX_Library.h>
 
 #include "button_manager.h"
+#include "debug_config.h"
 #include "gui.h"
 #include "hardware_config.h"
 #include "time_manager.h"
@@ -34,12 +35,16 @@ void setup()
 
     if (!display.begin(hardware::SpiFrequency))
     {
+#if DEBUG_ERRORS
         Serial.println("LCD SPI initialization failed");
+#endif
         return;
     }
     if (display.width() != 284 || display.height() != 76)
     {
+#if DEBUG_ERRORS
         Serial.println("Unexpected LCD dimensions");
+#endif
         return;
     }
 
@@ -51,6 +56,9 @@ void setup()
     buttonManager::begin();
     wifiManager::begin();
     timeManager::begin();
+#if DEBUG_SYSTEM
+    Serial.println("[SYSTEM] WeatherBar ready");
+#endif
 }
 
 void loop()
@@ -60,10 +68,46 @@ void loop()
         return;
     }
 
+#if DEBUG_PERFORMANCE
+    static uint32_t lastLoopStartedAt = 0;
+    static uint32_t reportStartedAt = 0;
+    static uint32_t maximumLoopGap = 0;
+    static uint32_t slowLoopCount = 0;
+    const uint32_t loopStartedAt = millis();
+    if (lastLoopStartedAt != 0)
+    {
+        const uint32_t loopGap = loopStartedAt - lastLoopStartedAt;
+        if (loopGap > maximumLoopGap)
+        {
+            maximumLoopGap = loopGap;
+        }
+        if (loopGap > 50)
+        {
+            slowLoopCount++;
+        }
+    }
+    lastLoopStartedAt = loopStartedAt;
+    if (loopStartedAt - reportStartedAt >= 10000)
+    {
+        Serial.print("[PERF] Maximum loop gap: ");
+        Serial.print(maximumLoopGap);
+        Serial.print(" ms, gaps over 50 ms: ");
+        Serial.println(slowLoopCount);
+        maximumLoopGap = 0;
+        slowLoopCount = 0;
+        reportStartedAt = loopStartedAt;
+    }
+#endif
+
     const buttonManager::Gesture gesture = buttonManager::update();
     if (gui::handleGesture(gesture))
     {
         setBrightness(gui::brightnessPercent());
+#if DEBUG_BUTTON
+        Serial.print("[BUTTON] Brightness: ");
+        Serial.print(gui::brightnessPercent());
+        Serial.println('%');
+#endif
     }
 
     wifiManager::update();

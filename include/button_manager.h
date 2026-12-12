@@ -7,7 +7,6 @@ enum class Gesture
     None,
     SingleTap,
     DoubleTap,
-    PinHold,
     BrightnessHold
 };
 

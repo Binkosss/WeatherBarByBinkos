@@ -28,24 +28,21 @@ Przycisk nie jest przełącznikiem bistabilnym. Wstępnie przyjąć aktywność 
 | Gest | Działanie |
 |---|---|
 | Pojedyncze krótkie dotknięcie | Następny ekran w zamkniętej pętli |
-| Podwójne krótkie dotknięcie | Natychmiastowy powrót do Home po rozpoznaniu gestu; wyłączenie przypięcia |
-| Przytrzymanie od 1,5 s do poniżej 4 s | Przypięcie / odpięcie aktualnego ekranu |
-| Przytrzymanie co najmniej 4 s | Zmiana poziomu jasności (cyklicznie) |
-| Brak aktywności przez 60 s | Powrót do Home, chyba że ekran jest przypięty |
+| Podwójne krótkie dotknięcie | Powrót do Home po rozpoznaniu gestu |
+| Przytrzymanie przez 1 s | Jednorazowa zmiana poziomu jasności (cyklicznie) |
+| Brak aktywności przez 60 s | Powrót do Home |
 
 ### Rozpoznawanie gestów
 
-- Proponowany debounce: 40 ms; okno podwójnego dotknięcia: 350 ms od zwolnienia pierwszego dotknięcia. Wszystkie czasy jako stałe konfiguracyjne.
+- Debounce: 30 ms; okno podwójnego dotknięcia: 300 ms od zwolnienia pierwszego dotknięcia. Wszystkie czasy jako stałe konfiguracyjne.
 - Pojedyncze dotknięcie wykonać dopiero po upływie okna dwukliku; podwójne dotknięcie nie może wcześniej przełączyć ekranu.
-- Przytrzymanie klasyfikować przy zwolnieniu przycisku. Długie przytrzymanie nie może dodatkowo wykonać krótszego przytrzymania ani kliknięcia. Jeden gest = jedna akcja. Po rozpoznaniu gestu wyczyścić jego stan.
+- Przytrzymanie rozpoznać po 1000 ms, bez czekania na zwolnienie. Dalsze trzymanie i zwolnienie nie wywołują kolejnej akcji ani kliknięcia. Jeden gest = jedna akcja.
 - Obsługę realizować nieblokująco przy użyciu `millis()`, z uwzględnieniem przepełnienia licznika. Żadnego `delay()` na potrzeby obsługi przycisku.
-- Przypięcie dotyczy aktualnego widoku; ręczne przejście do innego widoku usuwa przypięcie. Na Home przypinanie nie jest potrzebne. Po odpięciu odliczyć ponownie 60 s.
-- Mała ikona pinezki potwierdza przypięcie. Opcjonalny subtelny wskaźnik numeru ekranu pojawia się na chwilę podczas nawigacji, nie stale.
-- Przy długim przytrzymaniu można pokazać dyskretny komunikat o przewidywanej funkcji, ale nie wykonywać akcji przed zwolnieniem.
+- Pojedyncze i podwójne kliknięcie raportować także wtedy, gdy jedynym dostępnym ekranem jest Home. Nawigacja obejmuje wyłącznie zaimplementowane ekrany.
 
 ### Jasność
 
-Proponowane poziomy ręczne: 10%, 25%, 50%, 75%, 100%. Każde przytrzymanie ≥4 s przechodzi do następnego poziomu. Po zmianie pokazać przez ok. 2 s mały komunikat z aktualnym procentem, bez zmiany widoku. W pierwszej wersji nie zapisywać jasności ani przypięcia do Flash. Domyślna jasność startowa: 50%. Automatyczny tryb nocny wdrożyć później (wg wschodu/zachodu słońca); przed wdrożeniem ustalić priorytet ręcznej regulacji i trybu automatycznego.
+Proponowane poziomy ręczne: 10%, 25%, 50%, 75%, 100%. Każde przytrzymanie przez 1 s przechodzi jednorazowo do następnego poziomu. Po zmianie pokazać przez ok. 2 s mały komunikat z aktualnym procentem, bez zmiany widoku. W pierwszej wersji nie zapisywać jasności do Flash. Domyślna jasność startowa: 50%. Automatyczny tryb nocny wdrożyć później (wg wschodu/zachodu słońca); przed wdrożeniem ustalić priorytet ręcznej regulacji i trybu automatycznego.
 
 ## 4. Nawigacja i ekrany
 
@@ -69,7 +66,7 @@ START → HOME
          HOME
 
 Z każdego widoku: double tap → HOME
-Bez aktywności 60 s → HOME (z wyjątkiem przypiętego widoku)
+Bez aktywności 60 s → HOME
 ```
 
 Brak automatycznej rotacji ekranów. Urządzenie po uruchomieniu pokazuje Home, także przed uzyskaniem danych sieciowych. Ekrany szczegółowe są dostępne wyłącznie na żądanie.
