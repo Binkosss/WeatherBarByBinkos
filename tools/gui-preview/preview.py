@@ -49,6 +49,11 @@ def save(frame, name, legacy):
         gaps = (78, 129, 205, 209)
     for x in gaps:
         assert not ink.crop((x, 0, x + 1, HEIGHT)).getbbox(), (name, x)
+    if name == "standard-day" and not legacy:
+        # Zegar, ikona, temperatura i małe napisy muszą zawierać odcienie pośrednie.
+        for region in ((5, 24, 77, 48), (80, 14, 128, 62), (141, 15, 179, 40),
+                       (20, 54, 75, 68), (227, 32, 281, 46)):
+            assert len(image.crop(region).getcolors(512) or []) >= 8, region
     image.save(OUT / f"{name}-1x.png")
     image.resize((4 * WIDTH, 4 * HEIGHT), Image.Resampling.NEAREST).save(OUT / f"{name}-4x.png")
 

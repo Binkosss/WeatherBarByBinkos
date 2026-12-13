@@ -12,7 +12,7 @@ python tools/gui-preview/preview.py
 
 Potrzebne są Python z Pillow, g++ (na tym komputerze MinGW z PlatformIO) i źródła GFX Library for Arduino 1.7.0 zainstalowane przez `pio run -e weatherbar`. Skrypt korzysta również z pakietów w `.pio/graphics_py`, jeśli są dostępne. Do samego podglądu nie potrzeba resvg ani ponownego generowania zasobów.
 
-Skrypt kompiluje `src/gui.cpp` i oryginalne `Arduino_G.cpp`, `Arduino_GFX.cpp` oraz `Arduino_Canvas.cpp`. Pliki w `host/` dostarczają czas, dane, obsługę Print i zastępstwa sprzętu. Sceny zmieniaj w `host/render.cpp`, układ w `src/gui.cpp`. Python odczytuje RGB565, sprawdza marginesy i zapisuje obrazy w `rendered/`. PNG 4× powstają przez powielanie pikseli. Starsze A/B/C to archiwalne makiety.
+Skrypt kompiluje `src/gui.cpp` i oryginalne `Arduino_G.cpp`, `Arduino_GFX.cpp` oraz `Arduino_Canvas.cpp`. Pliki w `host/` dostarczają czas, dane, obsługę Print i zastępstwa sprzętu. Sceny zmieniaj w `host/render.cpp`, układ w `src/gui.cpp`. Python odczytuje RGB565, sprawdza marginesy i zapisuje obrazy w `rendered/`. PNG 4× powstają przez powielanie pikseli. Starsze A/B/C to archiwalne makiety. Wygładzanie jest aktywne w zwykłym GUI oraz w `DEBUG_HOME`. Skrypt sprawdza obecność odcieni pośrednich na zegarze, ikonie, temperaturze i małych napisach.
 
 Sprawdzane są start, pobieranie, dzień, niedzielna data z temperaturą odczuwalną −6,4°C, noc, mróz, upał, silny wiatr i nieaktualne dane z wartościami granicznymi. Skrypt porównuje całą ramkę z `DEBUG_HOME=1` z wynikiem zwykłego `gui::update()` dla tej samej próbki. Pliki robocze trafiają do `.pio/gui-preview/`.
 

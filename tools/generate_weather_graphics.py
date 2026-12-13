@@ -1,4 +1,4 @@
-"""Generuje bitmapy RGB565 i glify zegara z lokalnych źródeł.
+"""Generuje bitmapy RGB565 i maski ekranu Pogoda z lokalnych źródeł.
 
 Wymaga: pip install "Pillow>=13" resvg-py
 Uruchom: python tools/generate_weather_graphics.py --preview
@@ -9,7 +9,7 @@ import argparse
 import io
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageFont
 import resvg_py
 
 
@@ -78,7 +78,6 @@ def icon_image(name, size):
             svg = svg.replace('<g id="Sun">', '<g id="Sun" transform="translate(39 37) scale(1.35) translate(-39 -51)">')
             svg = svg.replace('<g id="Moon">', '<g id="Moon" transform="translate(37 34) scale(1.3) translate(-37 -47)">')
         # Pomiar w układzie SVG, rasteryzacja bezpośrednio do siatki LCD.
-        svg = svg.replace("<svg ", '<svg shape-rendering="crispEdges" ')
         source = resvg_py.svg_to_bytes(svg_string=svg, width=128, height=128)
         left, top, right, bottom = Image.open(io.BytesIO(source)).getbbox()
         side = max(right - left, bottom - top)
@@ -87,7 +86,7 @@ def icon_image(name, size):
         svg = svg.replace('viewBox="0 0 128 128"', f'viewBox="{x} {y} {side} {side}"')
         png = resvg_py.svg_to_bytes(svg_string=svg, width=size, height=size)
         image = Image.open(io.BytesIO(png)).convert("RGBA")
-        assert set(image.getchannel("A").get_flattened_data()) <= {0, 255}, name
+        assert any(0 < a < 255 for a in image.getchannel("A").get_flattened_data()), name
         background = Image.new("RGB", image.size, BACKGROUND)
         background.paste(image, mask=image.getchannel("A"))
         if name == "partly-cloudy-day":
@@ -172,151 +171,115 @@ def generate_icons():
     print(f"{len(ICONS)} ikon, {len(seen)} unikalnych bitmap, {path.stat().st_size} B kodu źródłowego")
 
 
-# Dziewięć wierszy, jedna cyfra w komórce o szerokości 6 px z odstępem.
-TIME_DIGITS = (
-    (14, 17, 17, 17, 17, 17, 17, 17, 14),
-    (4, 12, 20, 4, 4, 4, 4, 4, 14),
-    (14, 17, 17, 1, 2, 4, 8, 16, 31),
-    (14, 17, 1, 1, 6, 1, 1, 17, 14),
-    (2, 6, 6, 10, 10, 18, 31, 2, 2),
-    (31, 16, 16, 30, 1, 1, 1, 17, 14),
-    (6, 8, 16, 30, 17, 17, 17, 17, 14),
-    (31, 1, 2, 2, 4, 4, 8, 8, 8),
-    (14, 17, 17, 17, 14, 17, 17, 17, 14),
-    (14, 17, 17, 17, 17, 15, 1, 2, 12),
-)
-
-
-# Ręczne korekty konturów na siatce LCD. Cyfry mają wspólną szerokość.
-DIGITS = (
-    (12, 18, 33, 33, 33, 33, 33, 33, 18, 12),
-    (4, 12, 20, 4, 4, 4, 4, 4, 4, 4),
-    (30, 33, 33, 1, 2, 4, 8, 16, 32, 63),
-    (30, 33, 1, 2, 12, 2, 1, 1, 33, 30),
-    (2, 6, 10, 10, 18, 18, 34, 63, 2, 2),
-    (31, 16, 16, 32, 62, 1, 1, 1, 33, 30),
-    (6, 8, 16, 32, 46, 49, 33, 33, 33, 30),
-    (63, 1, 2, 2, 4, 4, 8, 8, 16, 16),
-    (30, 33, 33, 18, 12, 18, 33, 33, 33, 30),
-    (30, 33, 33, 33, 35, 29, 1, 2, 4, 24),
-)
-
-PIXEL_GLYPHS = {
-    # szerokość, położenie względem linii bazowej, wiersze
-    "U": (7, -10, [65, 65, 65, 65, 65, 65, 65, 65, 34, 28]),
-    "w": (9, -8, [257, 257, 273, 146, 170, 170, 68, 68]),
-    "s": (5, -8, [14, 17, 16, 12, 2, 1, 17, 14]),
-    "a": (6, -8, [30, 33, 1, 15, 17, 33, 35, 29]),
-    "n": (6, -8, [46, 49, 33, 33, 33, 33, 33, 33]),
-    "o": (6, -8, [30, 33, 33, 33, 33, 33, 33, 30]),
-    "S": (6, -10, [30, 33, 32, 16, 12, 2, 1, 1, 33, 30]),
-    "%": (9, -10, [192, 289, 290, 292, 200, 22, 41, 73, 137, 6]),
-    "N": (7, -10, [65, 97, 81, 81, 73, 73, 69, 69, 67, 65]),
-    "r": (4, -8, [11, 12, 8, 8, 8, 8, 8, 8]),
-    "°": (4, -10, [6, 9, 9, 6]),
-    "C": (6, -10, [14, 17, 32, 32, 32, 32, 32, 32, 17, 14]),
-    "O": (7, -10, [28, 34, 65, 65, 65, 65, 65, 65, 34, 28]),
-    "c": (5, -8, [14, 17, 16, 16, 16, 16, 17, 14]),
-    "z": (5, -8, [31, 1, 2, 4, 4, 8, 16, 31]),
-    "ł": (5, -11, [4, 4, 4, 5, 6, 12, 20, 4, 4, 4, 4]),
-    "Ś": (6, -13, [2, 4, 0, 30, 33, 32, 16, 12, 2, 1, 1, 33, 30]),
-    "ź": (5, -11, [2, 4, 0, 31, 1, 2, 4, 4, 8, 16, 31]),
-    "-": (4, -5, [15]),
-    ".": (1, -1, [1]),
-    ":": (1, -7, [1, 0, 0, 0, 1]),
-    "/": (3, -8, [1, 1, 1, 2, 2, 2, 4, 4, 4]),
-    "k": (4, -9, [8, 8, 8, 9, 10, 12, 12, 10, 9]),
-    "m": (7, -6, [118, 73, 73, 73, 73, 73]),
-    "h": (4, -9, [8, 8, 8, 14, 9, 9, 9, 9, 9]),
+# Krzywe symboli mają wymiary pól LCD. Rasteryzator oblicza pokrycie krawędzi.
+SYMBOLS = {
+    "POPUP_LEFT": (5, 22, '<path d="M5 .5H4.5a4 4 0 0 0-4 4v13a4 4 0 0 0 4 4H5"/>'),
+    "POPUP_RIGHT": (5, 22, '<path d="M0 .5H.5a4 4 0 0 1 4 4v13a4 4 0 0 1-4 4H0"/>'),
+    "PIN": (9, 11, '<path d="M4.5 10.3C3 8.6.9 6.4.9 4.3a3.6 3.6 0 1 1 7.2 0c0 2.1-2.1 4.3-3.6 6Z"/>'
+                   '<circle cx="4.5" cy="4.3" r="1"/>'),
+    "DROP": (9, 12, '<path d="M4.5 .8C3 3 .7 5.7.7 7.6a3.8 3.8 0 0 0 7.6 0C8.3 5.7 6 3 4.5 .8Z"/>'),
+    "WIND": (13, 11, '<path d="M1.8 3.5h4a1.45 1.45 0 1 0-1.4-1.9M.6 5.5h10a1.65 1.65 0 1 0-1.5-2.3'
+                     'M2 7.6h4.2a1.4 1.4 0 1 1-1.4 1.8"/>'),
+    "SUN": (12, 9, '<path d="M.6 8.3h10.8M2.8 7a3.2 3.2 0 0 1 6.4 0M6 .6v1.5M1.7 2l1 1M9.3 3l1-1'
+                   'M.6 5.3l.8.2M10.6 5.5l.8-.2"/>'),
 }
 
 
-def small_glyph(font, character, compact):
-    if character.isdigit() or character in PIXEL_GLYPHS:
-        if character.isdigit():
-            if compact:
-                width, top, rows = 5, -9, TIME_DIGITS[int(character)]
-            else:
-                width, top, rows = 6, -10, DIGITS[int(character)]
-        else:
-            width, top, rows = PIXEL_GLYPHS[character]
-        image = Image.new("1", (width, len(rows)))
-        image.putdata([(row >> bit) & 1 for row in rows for bit in reversed(range(width))])
-        return image, width + 1, 0, top
-    if character == " ":
-        return Image.new("1", (0, 0)), 3, 0, 0
-    image = Image.new("1", (20, 20))
-    ImageDraw.Draw(image).text((2, 14), character, font=font, anchor="ls", fill=1)
-    bounds = image.getbbox()
-    image = image.crop(bounds)
-    return image, image.width + 1, 0, bounds[1] - 14
+def symbol_mask(width, height, shapes):
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+           'fill="none" stroke="white" stroke-width="1.1" stroke-linecap="round" '
+           f'stroke-linejoin="round">{shapes}</svg>')
+    return Image.open(io.BytesIO(resvg_py.svg_to_bytes(svg_string=svg))).getchannel("A")
 
 
-def generate_font(name):
-    small = name != "RobotoCondensedMedium"
-    compact = name == "HomeTimes"
-    characters = "-./0123456789:"
-    if compact:
-        size = 12
-        font = None
-    elif small:
-        size = 14
-        characters = "".join(map(chr, range(32, 123))) + "°łŚź"
-        source = "tools/gui-preview/fonts/Roboto.ttf"
-        axes = [350, 100]
+def glyph_mask(font, character, family):
+    if character == "ł":
+        # Trzon na osi piksela i dłuższa ukośna kreska, by „ł” nie przypominało „t”.
+        return symbol_mask(7, 10, '<path d="M3.5 .55v8.9M1.6 6.4l4-3.1"/>'), -10
+
+    width = round(font.getlength(character))
+    if family == "LARGE":
+        width = {"-": 8, ".": 7, ":": 8}.get(character, 14)
+    elif family == "TIMES":
+        width = {"-": 4, ".": 2, "/": 4, ":": 2}.get(character, 6)
+    elif character.isdigit():
+        width = 7
     else:
-        size = 29
-        source = "assets/fonts/RobotoCondensed.ttf"
-        axes = [500]
-    if not compact:
-        font = ImageFont.truetype(str(ROOT / source), size)
-        font.set_variation_by_axes(axes)
-    glyphs = []
-    bitmap = []
-    for character in characters:
-        if small:
-            mask, advance, x, y = small_glyph(font, character, compact)
-        else:
-            bounds = font.getbbox(character, anchor="ls")
-            x, y = bounds[:2]
-            image = Image.new("L", (bounds[2] - x, bounds[3] - y))
-            ImageDraw.Draw(image).text((-x, -y), character, font=font, anchor="ls", fill=255)
-            mask = image.point(lambda value: 255 if value >= 160 else 0).convert("1")
-            advance = round(font.getlength(character))
-        width, height = mask.size
-        assert width <= 16 and height <= 24, (character, mask.size)
-        offset = len(bitmap)
-        bits = [mask.getpixel((x, y)) for y in range(height) for x in range(width)]
-        for start in range(0, len(bits), 8):
-            byte = 0
-            for index, bit in enumerate(bits[start:start + 8]):
-                if bit:
-                    byte |= 0x80 >> index
-            bitmap.append(byte)
-        glyphs.append((offset, width, height, advance, x, y))
-    lines = ["#pragma once", "#include <Arduino_GFX_Library.h>"]
-    if compact:
-        lines.append("// Wąskie cyfry 5 × 9 px do godzin i długich wartości.")
-    else:
-        if small:
-            lines.append("// Roboto 14 px z korektami, cyfry 6 × 10 px. Kody 123–126: ° ł Ś ź.")
-        else:
-            lines.append("// Roboto Condensed Medium 29 px, cyfry i znaki temperatury; SIL OFL 1.1.")
-        license_path = Path(source).with_name("OFL.txt").as_posix()
-        lines.append(f"// Źródło i licencja: {source}, {license_path}.")
-    write_array(lines, name + "Bitmaps", bitmap, "uint8_t")
-    lines.append("const GFXglyph " + name + "Glyphs[] PROGMEM = {")
-    for offset, width, height, advance, x, y in glyphs:
-        lines.append(f"    {{{offset}, {width}, {height}, {advance}, {x}, {y}}},")
-    first = ord(characters[0])
-    last = first + len(characters) - 1
-    lines.extend(["};", "const GFXfont " + name + " PROGMEM = {",
-                  "    (uint8_t *)" + name + "Bitmaps,",
-                  "    (GFXglyph *)" + name + "Glyphs,",
-                  f"    0x{first:02X}, 0x{last:02X}, {size}", "};", ""])
-    path = ROOT / "include" / (name + ".h")
-    path.write_text("\n".join(lines), encoding="utf-8")
-    print(name, len(glyphs))
+        width = {"-": 5, ".": 2, "°": 5, "C": 8, "r": 5, "g": 8, "z": 6}.get(character, width)
+    mask, (_, top) = font.getmask2(character, mode="L", anchor="ls")
+    if not mask.getbbox():
+        return Image.new("L", (width, 0)), 0
+    image = Image.frombytes("L", mask.size, bytes(mask))
+    left, _, right, _ = image.getbbox()
+    x = (width - right + left) // 2 - left
+    if character == "." and family != "LARGE":
+        x = 0
+    if character == "1":
+        x = 1 if family == "LARGE" else 0
+    if family == "LARGE":
+        # Cała komórka nadpisuje poprzednią cyfrę przy zmianie minuty.
+        cell = Image.new("L", (width, 24))
+        if character == ":":
+            top -= 2
+        if character == "-":
+            top -= 1
+        cell.paste(image, (x, 22 + top))
+        return cell, -22
+    cell = Image.new("L", (width, image.height))
+    cell.paste(image, (x, 0))
+    return cell, top
+
+
+def pack_mask(pixels, image, top):
+    assert image.width * image.height <= 16 * 24
+    offset = len(pixels)
+    coverage = [(value + 8) // 17 for value in image.get_flattened_data()]
+    coverage.append(0)
+    for index in range(0, len(coverage) - 1, 2):
+        pixels.append(coverage[index] << 4 | coverage[index + 1])
+    return f"{{{offset}, {image.width}, {image.height}, {top}}}"
+
+
+def generate_home_graphics():
+    lines = ["#pragma once", "#include <Arduino.h>", "",
+             "// Wygenerowano przez tools/generate_weather_graphics.py.",
+             "// Roboto, SIL OFL 1.1. Źródło i licencja w tools/gui-preview/fonts/.",
+             "namespace homeGraphics", "{", "struct Glyph", "{", "    uint16_t offset;",
+             "    uint8_t width;", "    uint8_t height;", "    int8_t top;", "};",
+             "struct Font", "{", "    const Glyph *glyphs;", "    uint8_t first;",
+             "    uint8_t last;", "};", ""]
+    pixels = []
+    font_path = str(ROOT / "tools/gui-preview/fonts/Roboto.ttf")
+    numbers = "-./0123456789:"
+    letters = "".join(map(chr, range(32, 123))) + "°łŚźść"
+    for family, chars, size, weight, stretch in (
+            ("SMALL", letters, 13, 440, 93),
+            ("TIMES", numbers, 12, 440, 82),
+            ("LARGE", numbers, 27, 445, 88)):
+        font = ImageFont.truetype(font_path, size)
+        font.set_variation_by_axes([weight, stretch])
+        lines.append(f"constexpr Glyph {family}_GLYPHS[] = {{")
+        for character in chars:
+            image, top = glyph_mask(font, character, family)
+            lines.append("    " + pack_mask(pixels, image, top) + ",")
+        first = ord(chars[0])
+        last = first + len(chars) - 1
+        lines.extend(["};", f"constexpr Font {family} = {{{family}_GLYPHS, {first}, {last}}};", ""])
+    # Jednostka mieści się nawet po pięcioznakowej prędkości.
+    unit = ImageFont.truetype(font_path, 11)
+    unit.set_variation_by_axes([445, 80])
+    mask, (_, top) = unit.getmask2("km/h", mode="L", anchor="ls")
+    assert mask.size[0] <= 23
+    image = Image.frombytes("L", mask.size, bytes(mask))
+    lines.append(f"constexpr Glyph KMH = {pack_mask(pixels, image, top)};")
+    for name, (width, height, shapes) in SYMBOLS.items():
+        mask = symbol_mask(width, height, shapes)
+        lines.append(f"constexpr Glyph {name} = {pack_mask(pixels, mask, 0)};")
+    assert len(pixels) < 65536
+    write_array(lines, "COVERAGE", pixels, "uint8_t")
+    lines.extend(["}", ""])
+    (ROOT / "include/home_graphics.h").write_text("\n".join(lines), encoding="utf-8")
+    print("Maski 4-bitowe:", len(pixels), "B")
 
 
 if __name__ == "__main__":
@@ -327,6 +290,4 @@ if __name__ == "__main__":
         preview()
     else:
         generate_icons()
-        generate_font("RobotoCondensedMedium")
-        generate_font("HomeSmall")
-        generate_font("HomeTimes")
+        generate_home_graphics()

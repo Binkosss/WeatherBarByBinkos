@@ -4,9 +4,7 @@
 
 #include "gui.h"
 #include "debug_config.h"
-#include "RobotoCondensedMedium.h"
-#include "HomeSmall.h"
-#include "HomeTimes.h"
+#include "home_graphics.h"
 #include "weather_icons.h"
 #include "ui_config.h"
 #include "weather_manager.h"
@@ -34,8 +32,8 @@ uint8_t defaultViewId = HOME_VIEW;
 uint8_t brightnessIndex = 0;
 bool brightnessMode = false;
 bool defaultMessageVisible = false;
-Arduino_Canvas clockCanvas(CLOCK_CELL_WIDTH, CLOCK_CELL_HEIGHT, nullptr);
-bool clockCanvasReady = false;
+// Ten sam bufor wystarcza dla każdej cyfry, litery i małej ikony.
+uint16_t glyphPixels[CLOCK_CELL_WIDTH * CLOCK_CELL_HEIGHT];
 char displayedClock[6] = "";
 char displayedDate[20] = "";
 bool lastWifiConnected = false;
@@ -55,18 +53,6 @@ uint32_t iconShownAt = 0;
 bool iconTestPaused = false;
 #endif
 
-// Maski ikon w docelowej siatce LCD, po dwa bajty na wiersz dla szerokości 9–16 px.
-constexpr uint8_t DROP[] = {
-    0x08, 0x00, 0x08, 0x00, 0x14, 0x00, 0x14, 0x00, 0x22, 0x00, 0x22, 0x00,
-    0x41, 0x00, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x41, 0x00, 0x3E, 0x00};
-constexpr uint8_t WIND[] = {
-    0x06, 0x00, 0x09, 0x00, 0x01, 0x00, 0x7E, 0x60, 0x00, 0x10,
-    0xFF, 0xE0, 0x00, 0x00, 0x7E, 0x00, 0x01, 0x00, 0x09, 0x00, 0x06, 0x00};
-constexpr uint8_t SUN[] = {
-    0x04, 0x00, 0x44, 0x40, 0x20, 0x80, 0x0E, 0x00, 0x11, 0x00,
-    0x91, 0x20, 0x00, 0x00, 0xFF, 0xE0};
-constexpr uint8_t PIN[] = {0x3C, 0x42, 0x81, 0x99, 0x99, 0x81, 0x42, 0x24, 0x24, 0x18};
-
 uint16_t readCharacter(const uint8_t *&cursor)
 {
     uint16_t code = *cursor++;
@@ -77,29 +63,79 @@ uint16_t readCharacter(const uint8_t *&cursor)
     return code;
 }
 
-int16_t drawLabel(int16_t x, int16_t baseline, const char *text, uint16_t color,
-                  const GFXfont *font = &HomeSmall)
+const homeGraphics::Glyph &nextGlyph(const uint8_t *&cursor, const homeGraphics::Font &font)
 {
-    screen->setFont(font);
-    screen->setTextSize(1);
-    screen->setTextColor(color);
-    screen->setCursor(x, baseline);
+    uint16_t code = readCharacter(cursor);
+    // Po literze „z” generator umieszcza symbol stopnia i używane polskie znaki.
+    switch (code)
+    {
+    case 0xB0: code = 123; break;
+    case 0x142: code = 124; break;
+    case 0x15A: code = 125; break;
+    case 0x17A: code = 126; break;
+    case 0x15B: code = 127; break;
+    case 0x107: code = 128; break;
+    }
+    if (code < font.first || code > font.last)
+    {
+        return homeGraphics::SMALL.glyphs['?' - homeGraphics::SMALL.first];
+    }
+    return font.glyphs[code - font.first];
+}
+
+uint16_t blendChannel(int background, int foreground, int coverage)
+{
+    return (background * (15 - coverage) + foreground * coverage + 7) / 15;
+}
+
+void drawGlyph(int16_t x, int16_t baseline, const homeGraphics::Glyph &glyph, uint16_t color)
+{
+    if (glyph.height == 0)
+    {
+        return;
+    }
+    constexpr uint16_t background = uiPalette::BACKGROUND;
+    const uint8_t *mask = homeGraphics::COVERAGE + glyph.offset;
+    const int count = glyph.width * glyph.height;
+    for (int index = 0; index < count; index++)
+    {
+        // Pierwszy piksel pary zajmuje starsze cztery bity.
+        const uint8_t packed = mask[index / 2];
+        uint8_t coverage = packed >> 4;
+        if (index % 2 != 0)
+        {
+            coverage = packed & 15;
+        }
+        const uint16_t red = blendChannel(background >> 11, color >> 11, coverage);
+        const uint16_t green = blendChannel((background >> 5) & 63, (color >> 5) & 63, coverage);
+        const uint16_t blue = blendChannel(background & 31, color & 31, coverage);
+        glyphPixels[index] = (red << 11) | (green << 5) | blue;
+    }
+    screen->draw16bitRGBBitmap(x, baseline + glyph.top, glyphPixels, glyph.width, glyph.height);
+}
+
+int16_t labelWidth(const char *text, const homeGraphics::Font &font = homeGraphics::SMALL)
+{
+    int16_t width = 0;
     const uint8_t *cursor = reinterpret_cast<const uint8_t *>(text);
     while (*cursor)
     {
-        // GFXfont przyjmuje pojedynczy bajt, ostatnie cztery pozycje są zarezerwowane.
-        uint16_t code = readCharacter(cursor);
-        switch (code)
-        {
-        case 0xB0: code = 123; break;
-        case 0x142: code = 124; break;
-        case 0x15A: code = 125; break;
-        case 0x17A: code = 126; break;
-        }
-        screen->write(code);
+        width += nextGlyph(cursor, font).width;
     }
-    screen->setFont(nullptr);
-    return screen->getCursorX();
+    return width;
+}
+
+int16_t drawLabel(int16_t x, int16_t baseline, const char *text, uint16_t color,
+                  const homeGraphics::Font &font = homeGraphics::SMALL)
+{
+    const uint8_t *cursor = reinterpret_cast<const uint8_t *>(text);
+    while (*cursor)
+    {
+        const homeGraphics::Glyph &glyph = nextGlyph(cursor, font);
+        drawGlyph(x, baseline, glyph, color);
+        x += glyph.width;
+    }
+    return x;
 }
 
 #if DEBUG_HOME
@@ -155,42 +191,18 @@ void invalidateRenderedHome()
 
 void drawClockCell(uint8_t index, char digit)
 {
-    if (digit == ':')
-    {
-        screen->fillRect(39, 30, 3, 3, uiPalette::PRIMARY);
-        screen->fillRect(39, 39, 3, 3, uiPalette::PRIMARY);
-        return;
-    }
     int16_t cellX = CLOCK_X + index * CLOCK_CELL_WIDTH;
     if (index > 2)
     {
         cellX -= 8;
     }
-    clockCanvas.fillScreen(uiPalette::BACKGROUND);
+    const homeGraphics::Glyph &glyph = homeGraphics::LARGE.glyphs[digit - homeGraphics::LARGE.first];
     if (digit == '-')
     {
-        clockCanvas.drawFastHLine(5, 12, 6, uiPalette::PRIMARY);
-        screen->draw16bitRGBBitmap(cellX, CLOCK_Y, clockCanvas.getFramebuffer(),
-                                   CLOCK_CELL_WIDTH, CLOCK_CELL_HEIGHT);
-        return;
+        screen->fillRect(cellX, CLOCK_Y, CLOCK_CELL_WIDTH, CLOCK_CELL_HEIGHT, uiPalette::BACKGROUND);
+        cellX += (CLOCK_CELL_WIDTH - glyph.width) / 2;
     }
-    clockCanvas.setFont(&RobotoCondensedMedium);
-    clockCanvas.setTextSize(1);
-    clockCanvas.setTextColor(uiPalette::PRIMARY);
-    char glyph[2] = {digit, '\0'};
-    int16_t boundsX;
-    int16_t boundsY;
-    uint16_t boundsWidth;
-    uint16_t boundsHeight;
-    clockCanvas.getTextBounds(glyph, 0, 0, &boundsX, &boundsY,
-                              &boundsWidth, &boundsHeight);
-    const int16_t cursorX = (CLOCK_CELL_WIDTH - boundsWidth) / 2 - boundsX;
-    const int16_t cursorY = (CLOCK_CELL_HEIGHT - boundsHeight) / 2 - boundsY;
-    clockCanvas.setCursor(cursorX, cursorY);
-    clockCanvas.print(glyph);
-    screen->draw16bitRGBBitmap(cellX, CLOCK_Y,
-                               clockCanvas.getFramebuffer(), CLOCK_CELL_WIDTH,
-                               CLOCK_CELL_HEIGHT);
+    drawGlyph(cellX, CLOCK_Y - glyph.top, glyph, uiPalette::PRIMARY);
 }
 
 void drawClock(bool timeSynchronized)
@@ -212,17 +224,6 @@ void drawClock(bool timeSynchronized)
         screen->fillRect(0, 0, CENTER_X, 22, uiPalette::BACKGROUND);
         drawLabel(7, 17, date, uiPalette::SECONDARY);
         strcpy(displayedDate, date);
-    }
-
-    if (!clockCanvasReady)
-    {
-        if (strcmp(clock, displayedClock) != 0)
-        {
-            screen->fillRect(0, CLOCK_Y, CENTER_X, CLOCK_CELL_HEIGHT, uiPalette::BACKGROUND);
-            drawText(*screen, 7, CLOCK_Y + 4, clock, 2, uiPalette::PRIMARY);
-            strcpy(displayedClock, clock);
-        }
-        return;
     }
 
     for (uint8_t index = 0; index < 5; index++)
@@ -259,48 +260,37 @@ void drawCenter(bool hasWeather, const weatherManager::CurrentWeather &weather)
     }
     drawWeatherIcon(*screen, CENTER_X, 14, code, hasWeather && isDaytime(weather));
 
-    screen->setFont(&RobotoCondensedMedium);
-    screen->setTextSize(1);
-    int16_t boundsX;
-    int16_t boundsY;
-    uint16_t width;
-    uint16_t height;
-    screen->getTextBounds(temperature, 0, 0, &boundsX, &boundsY, &width, &height);
     const bool showUnit = strcmp(temperature, "--") != 0;
+    int16_t width = labelWidth(temperature, homeGraphics::LARGE);
     if (showUnit)
     {
-        width += 13;
+        width += 1 + labelWidth("°C");
     }
-    screen->setTextColor(uiPalette::PRIMARY);
-    screen->setCursor(TEMPERATURE_CENTER - width / 2 - boundsX, 38);
-    screen->print(temperature);
-    screen->setFont(nullptr);
+    const int16_t right = drawLabel(TEMPERATURE_CENTER - width / 2, 38, temperature,
+                                    uiPalette::PRIMARY, homeGraphics::LARGE);
     if (showUnit)
     {
-        drawLabel(screen->getCursorX() + 1, 28, "°C", uiPalette::PRIMARY);
+        drawLabel(right + 1, 28, "°C", uiPalette::PRIMARY);
     }
 
-    // Wyśrodkuj cały wiersz, uwzględniając znak, kropkę i odstęp przed jednostką.
-    const GFXfont *valueFont = &HomeSmall;
+    const homeGraphics::Font *valueFont = &homeGraphics::SMALL;
+    int16_t gap = 3;
     if (strlen(apparent) > 5)
     {
-        valueFont = &HomeTimes;
+        valueFont = &homeGraphics::TIMES;
+        gap = 1;
     }
-    screen->setFont(valueFont);
-    screen->getTextBounds(apparent, 0, 0, &boundsX, &boundsY, &width, &height);
-    screen->setFont(nullptr);
     const bool showApparentUnit = strcmp(apparent, "--") != 0;
+    width = labelWidth("Odcz.") + gap + labelWidth(apparent, *valueFont);
     if (showApparentUnit)
     {
-        width += 13;
+        width += labelWidth("°C");
     }
-    constexpr int16_t LABEL_WIDTH = 32;
-    const int16_t labelX = TEMPERATURE_CENTER - (LABEL_WIDTH + width) / 2;
-    const int16_t valueX = drawLabel(labelX, 58, "Odcz.", uiPalette::SECONDARY);
-    const int16_t unitX = drawLabel(valueX + 3, 58, apparent, uiPalette::COLD, valueFont);
+    const int16_t valueX = drawLabel(TEMPERATURE_CENTER - width / 2, 58, "Odcz.", uiPalette::SECONDARY);
+    const int16_t unitX = drawLabel(valueX + gap, 58, apparent, uiPalette::COLD, *valueFont);
     if (showApparentUnit)
     {
-        drawLabel(unitX + 1, 58, "°C", uiPalette::COLD);
+        drawLabel(unitX, 58, "°C", uiPalette::COLD);
     }
 }
 
@@ -337,16 +327,16 @@ void drawRight(bool wifiConnected, bool hasWeather, bool stale,
         strftime(sunset, sizeof(sunset), "%H:%M", &localTime);
     }
 
-    screen->drawBitmap(213, 15, DROP, 9, 12, uiPalette::COLD);
-    screen->drawBitmap(211, 33, WIND, 12, 11, uiPalette::WIND);
-    screen->drawBitmap(211, 55, SUN, 11, 8, uiPalette::SUN);
+    drawGlyph(213, 15, homeGraphics::DROP, uiPalette::COLD);
+    drawGlyph(211, 33, homeGraphics::WIND, uiPalette::WIND);
+    drawGlyph(211, 55, homeGraphics::SUN, uiPalette::SUN);
     const int16_t percentX = drawLabel(RIGHT_TEXT_X, 25, humidity, uiPalette::PRIMARY);
     drawLabel(percentX + 2, 25, "%", uiPalette::PRIMARY);
     const int16_t unitX = drawLabel(RIGHT_TEXT_X, 43, wind, uiPalette::PRIMARY);
-    drawLabel(unitX + 3, 43, "km/h", uiPalette::CLOUD);
-    drawLabel(225, 63, sunrise, uiPalette::PRIMARY, &HomeTimes);
-    drawLabel(251, 63, "/", uiPalette::SECONDARY);
-    drawLabel(256, 63, sunset, uiPalette::PRIMARY, &HomeTimes);
+    drawGlyph(unitX + 2, 43, homeGraphics::KMH, uiPalette::CLOUD);
+    drawLabel(225, 63, sunrise, uiPalette::PRIMARY, homeGraphics::TIMES);
+    drawLabel(251, 63, "/", uiPalette::SECONDARY, homeGraphics::TIMES);
+    drawLabel(256, 63, sunset, uiPalette::PRIMARY, homeGraphics::TIMES);
 }
 
 void drawHome(bool wifiConnected, bool timeSynchronized)
@@ -365,7 +355,7 @@ void drawHome(bool wifiConnected, bool timeSynchronized)
     invalidateRenderedHome();
     drawSeparator(*screen, SEPARATOR_X, 10, 56);
     drawClock(timeSynchronized);
-    screen->drawBitmap(7, 56, PIN, 8, 10, uiPalette::SECONDARY);
+    drawGlyph(7, 56, homeGraphics::PIN, uiPalette::SECONDARY);
     drawLabel(20, 66, "Gdynia", uiPalette::PRIMARY);
     drawCenter(hasWeather, weather);
     drawRight(wifiConnected, hasWeather, stale, weather);
@@ -383,23 +373,31 @@ void drawHome(bool wifiConnected, bool timeSynchronized)
     }
 }
 
+void drawPopupFrame()
+{
+    screen->fillRect(25, 52, 234, 22, uiPalette::BACKGROUND);
+    screen->drawFastHLine(25, 52, 234, uiPalette::SEPARATOR);
+    screen->drawFastHLine(25, 73, 234, uiPalette::SEPARATOR);
+    drawGlyph(20, 52, homeGraphics::POPUP_LEFT, uiPalette::SEPARATOR);
+    drawGlyph(259, 52, homeGraphics::POPUP_RIGHT, uiPalette::SEPARATOR);
+}
+
 void drawBrightnessPopup()
 {
-    screen->fillRect(20, 52, 244, 22, uiPalette::BACKGROUND);
-    screen->drawRoundRect(20, 52, 244, 22, 4, uiPalette::SEPARATOR);
+    drawPopupFrame();
     char brightnessText[24];
     snprintf(brightnessText, sizeof(brightnessText), "Jasność %u%%",
              static_cast<unsigned>(brightnessPercent()));
-    drawText(*screen, 107, 56, brightnessText, 1, uiPalette::HIGH_CLOUD);
+    drawLabel((screen->width() - labelWidth(brightnessText)) / 2, 65, brightnessText, uiPalette::HIGH_CLOUD);
     screen->fillRect(70, 68, 144, 2, uiPalette::SEPARATOR);
     screen->fillRect(70, 68, 144 * brightnessPercent() / 100, 2, uiPalette::HIGH_CLOUD);
 }
 
 void drawDefaultMessage()
 {
-    screen->fillRect(20, 52, 244, 22, uiPalette::BACKGROUND);
-    screen->drawRoundRect(20, 52, 244, 22, 4, uiPalette::SEPARATOR);
-    drawText(*screen, 67, 59, "Ustawiono ekran domyślny", 1, uiPalette::HIGH_CLOUD);
+    drawPopupFrame();
+    constexpr const char *MESSAGE = "Ustawiono ekran domyślny";
+    drawLabel((screen->width() - labelWidth(MESSAGE)) / 2, 67, MESSAGE, uiPalette::HIGH_CLOUD);
 }
 
 #if DEBUG_ICONS
@@ -674,13 +672,6 @@ void begin(Arduino_GFX &display)
     screen = &display;
     currentView = defaultViewId;
     screen->setTextWrap(false);
-    clockCanvasReady = clockCanvas.begin() && clockCanvas.getFramebuffer() != nullptr;
-    if (!clockCanvasReady)
-    {
-#if DEBUG_ERRORS
-        Serial.println("[GUI] Clock canvas allocation failed");
-#endif
-    }
     lastInteractionAt = millis();
 #if DEBUG_ICONS
     drawIconTestScreen();
