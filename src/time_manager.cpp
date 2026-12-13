@@ -3,8 +3,8 @@
 #include <time.h>
 
 #include "time_manager.h"
-#include "debug_config.h"
-#include "weather_config.h"
+#include "Configs/debug_config.h"
+#include "Configs/weather_config.h"
 
 namespace timeManager
 {

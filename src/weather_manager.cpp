@@ -5,36 +5,16 @@
 #include <math.h>
 #include <time.h>
 
-#include "weather_ca.h"
-#include "weather_config.h"
+#include "Configs/weather_ca.h"
+#include "Configs/weather_config.h"
 #include "weather_manager.h"
-#include "debug_config.h"
+#include "Configs/debug_config.h"
 
 namespace weatherManager
 {
 namespace
 {
-constexpr uint8_t HOURLY_COUNT = 24;
-constexpr uint8_t DAILY_COUNT = 5;
 constexpr int32_t MINIMUM_API_TIME = 1704067200;
-
-struct HourlyForecast
-{
-    time_t time;
-    float temperature;
-    uint8_t weatherCode;
-    uint8_t precipitationProbability;
-};
-
-struct DailyForecast
-{
-    time_t date;
-    float minimumTemperature;
-    float maximumTemperature;
-    uint8_t weatherCode;
-    time_t sunrise;
-    time_t sunset;
-};
 
 struct WeatherData
 {
@@ -256,7 +236,9 @@ void printTime(time_t value, const char *format)
 
 void printWeather(const WeatherData &weather)
 {
-    Serial.print("Weather Gdynia at ");
+    Serial.print("Weather ");
+    Serial.print(weatherConfig::LOCATION_NAME);
+    Serial.print(" at ");
     printTime(weather.currentTime, "%Y-%m-%d %H:%M");
     Serial.println();
     Serial.print("Temperature / feels like: ");
@@ -625,6 +607,24 @@ void update(bool wifiConnected, bool timeSynchronized)
 #endif
     }
     reportStaleTransition(millis());
+}
+
+const HourlyForecast *getHourly(size_t index)
+{
+    if (!hasWeather || index >= HOURLY_COUNT)
+    {
+        return nullptr;
+    }
+    return &lastWeather.hourly[index];
+}
+
+const DailyForecast *getDaily(size_t index)
+{
+    if (!hasWeather || index >= DAILY_COUNT)
+    {
+        return nullptr;
+    }
+    return &lastWeather.daily[index];
 }
 
 bool getCurrent(CurrentWeather &weather)

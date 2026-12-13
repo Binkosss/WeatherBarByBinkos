@@ -2,7 +2,7 @@
 #include <Arduino.h>
 
 // Wygenerowano przez tools/generate_weather_graphics.py.
-// Roboto, SIL OFL 1.1. Źródło i licencja w tools/gui-preview/fonts/.
+// Roboto, SIL OFL 1.1. Źródło i licencja w assets/fonts/.
 namespace homeGraphics
 {
 struct Glyph

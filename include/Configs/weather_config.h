@@ -5,6 +5,7 @@
 
 namespace weatherConfig
 {
+constexpr char LOCATION_NAME[] = "Gdynia";
 constexpr float LATITUDE = 54.52f;
 constexpr float LONGITUDE = 18.53f;
 constexpr uint32_t WIFI_RETRY_INTERVAL_MS = 10000;

@@ -163,6 +163,16 @@ Pola dodawać do istniejącej listy parametrów API, nie zastępować dotychczas
 - Nie zmieniać pinów LCD, jego polaryzacji podświetlenia ani biblioteki. Jedynym nowym pinem jest GP4.
 - Nie dodawać KP, zorzy polarnej ani pozostałych funkcji AstroPanelu. Są poza obecnym zakresem.
 
+### Podział kodu i dodawanie ekranów
+
+Konfiguracja sprzętu, GUI, diagnostyki i pogody oraz certyfikat HTTPS znajdują się w `include/Configs/`. Dane Wi-Fi pozostają w lokalnym `include/secrets.h` zgodnie ze wzorem `include/secrets.example.h`.
+
+- `src/gui.cpp` zarządza aktywnym widokiem, gestami, popupami i czasem bezczynności. Kolejność wpisów w `SCREENS` wyznacza kolejność nawigacji. W EEPROM pozostaje bajt `ScreenId` z `include/gui.h` (Pogoda = 0, kolejne widoki od 1 do 7 w kolejności z sekcji 4). Przy odczycie i zapisie akceptowane są wyłącznie zarejestrowane identyfikatory. Błędny odczyt oznacza start od Pogody.
+- `src/gui_common.cpp` udostępnia paletę, rysowanie glifów, tekstu, ikon WMO i separatorów przez `include/gui_common.h`. Bufor jednego glifu jest wspólny dla widoków i popupów.
+- Każdy ekran ma własną przestrzeń nazw, nagłówek w `include/screens/` i plik w `src/screens/`. Wzorem jest `home.cpp`. Lokalnie przechowuje układ, bufory i stan ostatniego rysowania. Przy wejściu i po zamknięciu popupu GUI wywołuje kolejno `invalidate()` i `draw(wifiConnected, timeSynchronized)`. W zwykłej pętli tylko aktywny ekran dostaje `update(wifiConnected, timeSynchronized)` do częściowego odświeżenia.
+- Po ukończeniu ekranu dołącz jego nagłówek w `gui.cpp` i dopisz jeden wpis w `SCREENS` z trwałym ID, unikalną nazwą dla `--screen` oraz trzema funkcjami. Nazwa `icons` jest zarezerwowana dla diagnostyki.
+- `weatherManager::getHourly(index)` i `getDaily(index)` zwracają wskaźnik tylko do odczytu na ostatnią poprawną prognozę lub `nullptr` przy braku danych bądź poza zakresem. Indeksy zaczynają się od zera, liczby rekordów określają `HOURLY_COUNT` i `DAILY_COUNT`. Po zmianie `revision()` odczytaj wartości ponownie.
+
 ## 8. Plan wdrożenia
 
 Dokument definiuje docelowe GUI, ale nie jest poleceniem implementacji wszystkich funkcji jednocześnie. Każdy etap wymaga osobnego polecenia użytkownika.
@@ -192,7 +202,7 @@ W GUI-1 nawigować wyłącznie między faktycznie zaimplementowanymi ekranami. N
 - `drawWeatherIcon()` przyjmuje kod WMO, wariant dnia/nocy i rozmiar. Dla bieżącej pogody wariant wynika z czasu lokalnego oraz wschodu i zachodu słońca. Przy przyszłej prognozie godzinowej należy przekazać wariant obliczony dla czasu prognozowanej godziny, nie dla chwili bieżącej.
 - Mapowanie obejmuje wszystkie 29 kodów z aktualnej tabeli Open-Meteo: 0–3, 45, 48, 51, 53, 55–57, 61, 63, 65–67, 71, 73, 75, 77, 80–82, 85–86, 95–97, 99. Nieznany kod ma oddzielną ikonę. Bliskie warunki mogą współdzielić obraz, np. 57 i 66 oraz 80 i 81.
 - `DEBUG_ICONS=1` pokazuje kolejno 35 unikalnych wariantów ikon, każdy równocześnie w obu rozmiarach, z polską nazwą i kodami WMO. Zachowane są automatyczne przełączanie co 3 s, krótki dotyk do przejścia dalej oraz przytrzymanie do pauzy. W tym trybie nie ma zapytań pogodowych.
-- Ekran Pogoda używa Roboto o dobranych szerokościach i grubościach. Zegar i temperatura mają cyfry wysokości 19 px (krój 27 px), a małe napisy korzystają z kroju 13 px. Godziny wschodu i zachodu oraz wyjątkowo długie wartości odczuwalne mają węższy krój 12 px. Źródło i licencja SIL OFL 1.1 znajdują się w `tools/gui-preview/fonts/`.
+- Ekran Pogoda używa Roboto o dobranych szerokościach i grubościach. Zegar i temperatura mają cyfry wysokości 19 px (krój 27 px), a małe napisy korzystają z kroju 13 px. Godziny wschodu i zachodu oraz wyjątkowo długie wartości odczuwalne mają węższy krój 12 px. Źródło i licencja SIL OFL 1.1 znajdują się w `assets/fonts/`.
 - Generator zapisuje w `include/home_graphics.h` maski liter, cyfr, małych symboli i narożników komunikatów. Każdy piksel ma 16 poziomów krycia. Firmware miesza kolory z tłem RGB565 w buforze 768 B używanym ponownie dla każdego znaku. Przy zmianie minuty zegar nadal odświeża tylko zmienione komórki.
-- `DEBUG_HOME=1` w `include/debug_config.h` pokazuje stałą próbkę bez połączenia z siecią. Domyślnie obie flagi diagnostyczne są wyłączone. Należy włączyć najwyżej jedną z nich. [Podgląd z kodu C++](../tools/gui-preview/README.md) działa lokalnie bez Pico.
+- `DEBUG_HOME=1` w `include/Configs/debug_config.h` pokazuje stałą próbkę bez połączenia z siecią. Domyślnie obie flagi diagnostyczne są wyłączone. Należy włączyć najwyżej jedną z nich. [Podgląd z kodu C++](../tools/gui-preview/README.md) działa lokalnie bez Pico.
 - `tools/generate_weather_graphics.py` odtwarza zasoby z lokalnych źródeł; do wykonania wymaga pakietów Pythona Pillow 13+ i resvg-py. `--preview` tworzy [podgląd reprezentatywnych ikon](weather-icons-preview.png) w docelowych rozmiarach.

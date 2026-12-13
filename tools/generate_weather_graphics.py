@@ -243,13 +243,13 @@ def pack_mask(pixels, image, top):
 def generate_home_graphics():
     lines = ["#pragma once", "#include <Arduino.h>", "",
              "// Wygenerowano przez tools/generate_weather_graphics.py.",
-             "// Roboto, SIL OFL 1.1. Źródło i licencja w tools/gui-preview/fonts/.",
+             "// Roboto, SIL OFL 1.1. Źródło i licencja w assets/fonts/.",
              "namespace homeGraphics", "{", "struct Glyph", "{", "    uint16_t offset;",
              "    uint8_t width;", "    uint8_t height;", "    int8_t top;", "};",
              "struct Font", "{", "    const Glyph *glyphs;", "    uint8_t first;",
              "    uint8_t last;", "};", ""]
     pixels = []
-    font_path = str(ROOT / "tools/gui-preview/fonts/Roboto.ttf")
+    font_path = str(ROOT / "assets/fonts/Roboto.ttf")
     numbers = "-./0123456789:"
     letters = "".join(map(chr, range(32, 123))) + "°łŚźść"
     for family, chars, size, weight, stretch in (

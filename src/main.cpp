@@ -1,9 +1,9 @@
 #include <Arduino.h>
 #include <Arduino_GFX_Library.h>
 #include "button_manager.h"
-#include "debug_config.h"
+#include "Configs/debug_config.h"
 #include "gui.h"
-#include "hardware_config.h"
+#include "Configs/hardware_config.h"
 #include "settings_manager.h"
 #include "time_manager.h"
 #include "weather_manager.h"

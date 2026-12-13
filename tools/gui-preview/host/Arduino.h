@@ -21,9 +21,10 @@ inline char *dtostrf(double value, signed char width, unsigned char precision, c
     return buffer;
 }
 
+extern uint32_t previewMillis;
 inline uint32_t millis()
 {
-    return 0;
+    return previewMillis;
 }
 
 // Czas testu nie zależy od godziny uruchomienia programu.
@@ -35,6 +36,11 @@ struct PreviewSerial
     void print(const char *text)
     {
         fputs(text, stderr);
+    }
+
+    void print(char value)
+    {
+        fputc(value, stderr);
     }
 
     void print(int value)

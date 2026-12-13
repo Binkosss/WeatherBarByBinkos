@@ -2,8 +2,8 @@
 #include <WiFi.h>
 
 #include "secrets.h"
-#include "debug_config.h"
-#include "weather_config.h"
+#include "Configs/debug_config.h"
+#include "Configs/weather_config.h"
 #include "wifi_manager.h"
 
 namespace wifiManager

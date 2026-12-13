@@ -1,9 +1,10 @@
 #include <Arduino.h>
 #include <EEPROM.h>
 
-#include "debug_config.h"
+#include "Configs/debug_config.h"
 #include "settings_manager.h"
-#include "ui_config.h"
+#include "gui.h"
+#include "Configs/ui_config.h"
 
 namespace settingsManager
 {
@@ -42,7 +43,7 @@ uint8_t begin()
     const uint8_t viewId = EEPROM.read(4);
     if (EEPROM.read(3) == DEFAULT_VIEW_MARKER &&
         EEPROM.read(5) == static_cast<uint8_t>(~viewId) &&
-        viewId < uiConfig::VIEW_COUNT)
+        gui::isScreenAvailable(viewId))
     {
         savedDefaultView = viewId;
         defaultViewValid = true;
@@ -98,7 +99,7 @@ uint8_t defaultView()
 
 bool saveDefaultView(uint8_t viewId)
 {
-    if (viewId >= uiConfig::VIEW_COUNT)
+    if (!gui::isScreenAvailable(viewId))
     {
 #if DEBUG_ERRORS
         Serial.println("[SETTINGS] Invalid default view");

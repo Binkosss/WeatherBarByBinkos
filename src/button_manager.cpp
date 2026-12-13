@@ -1,9 +1,9 @@
 #include <Arduino.h>
 
 #include "button_manager.h"
-#include "debug_config.h"
-#include "hardware_config.h"
-#include "ui_config.h"
+#include "Configs/debug_config.h"
+#include "Configs/hardware_config.h"
+#include "Configs/ui_config.h"
 
 namespace buttonManager
 {
