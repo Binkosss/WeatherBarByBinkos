@@ -68,7 +68,7 @@ void setup()
     displayReady = true;
     gui::begin(display);
     buttonManager::begin();
-#if !DEBUG_ICONS
+#if !DEBUG_ICONS && !DEBUG_HOME
     wifiManager::begin();
     timeManager::begin();
 #endif
@@ -142,11 +142,15 @@ void loop()
         confirmDefaultScreen();
     }
 
+#if DEBUG_HOME
+    if (gui::update(true, true))
+#else
     wifiManager::update();
     const bool wifiConnected = wifiManager::isConnected();
     timeManager::update(wifiConnected);
     weatherManager::update(wifiConnected, timeManager::isSynchronized());
     if (gui::update(wifiConnected, timeManager::isSynchronized()))
+#endif
     {
         settingsManager::saveBrightness(gui::brightnessPercent());
     }

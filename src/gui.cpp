@@ -5,6 +5,7 @@
 #include "gui.h"
 #include "debug_config.h"
 #include "RobotoCondensedMedium.h"
+#include "HomeSmall.h"
 #include "weather_icons.h"
 #include "ui_config.h"
 #include "weather_manager.h"
@@ -14,10 +15,16 @@ namespace gui
 namespace
 {
 constexpr uint8_t HOME_VIEW = 0;
-constexpr int16_t CLOCK_X = 9;
-constexpr int16_t CLOCK_Y = 23;
+constexpr int16_t CLOCK_X = 5;
+constexpr int16_t CLOCK_Y = 24;
 constexpr int16_t CLOCK_CELL_WIDTH = 16;
 constexpr int16_t CLOCK_CELL_HEIGHT = 24;
+constexpr int16_t CENTER_X = 80;
+constexpr int16_t SEPARATOR_X = 207;
+constexpr int16_t TEMPERATURE_CENTER = 167;
+constexpr int16_t RIGHT_TEXT_X = 227;
+constexpr const char *MONTHS[] = {"sty", "lut", "mar", "kwi", "maj", "cze",
+                                  "lip", "sie", "wrz", "paź", "lis", "gru"};
 constexpr const char *WEEKDAYS[] = {"Nd", "Pn", "Wt", "Śr", "Cz", "Pt", "So"};
 
 Arduino_GFX *screen = nullptr;
@@ -47,23 +54,79 @@ uint32_t iconShownAt = 0;
 bool iconTestPaused = false;
 #endif
 
-void drawDrop(Arduino_GFX &display, int16_t x, int16_t y, uint16_t color)
+// Maski ikon w docelowej siatce LCD, po dwa bajty na wiersz dla szerokości 9–16 px.
+constexpr uint8_t DROP[] = {
+    0x08, 0x00, 0x08, 0x00, 0x14, 0x00, 0x14, 0x00, 0x22, 0x00, 0x22, 0x00,
+    0x41, 0x00, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x41, 0x00, 0x3E, 0x00};
+constexpr uint8_t WIND[] = {
+    0x06, 0x00, 0x09, 0x00, 0x01, 0x00, 0x7E, 0x60, 0x00, 0x10,
+    0xFF, 0xE0, 0x00, 0x00, 0x7E, 0x00, 0x01, 0x00, 0x09, 0x00, 0x06, 0x00};
+constexpr uint8_t SUN[] = {
+    0x04, 0x00, 0x44, 0x40, 0x20, 0x80, 0x0E, 0x00, 0x11, 0x00,
+    0x91, 0x20, 0x00, 0x00, 0xFF, 0xE0};
+constexpr uint8_t PIN[] = {0x3C, 0x42, 0x81, 0x99, 0x99, 0x81, 0x42, 0x24, 0x24, 0x18};
+
+uint16_t readCharacter(const uint8_t *&cursor)
 {
-    display.drawLine(x + 4, y, x, y + 7, color);
-    display.drawLine(x + 4, y, x + 8, y + 7, color);
-    display.drawCircle(x + 4, y + 7, 4, color);
+    uint16_t code = *cursor++;
+    if ((code & 0xE0) == 0xC0 && *cursor != 0)
+    {
+        code = ((code & 0x1F) << 6) | (*cursor++ & 0x3F);
+    }
+    return code;
 }
 
-void drawWind(Arduino_GFX &display, int16_t x, int16_t y)
+int16_t drawLabel(int16_t x, int16_t baseline, const char *text, uint16_t color)
 {
-    display.drawFastHLine(x, y + 2, 11, uiPalette::WIND);
-    display.drawFastHLine(x + 2, y + 5, 12, uiPalette::WIND);
-    display.drawFastHLine(x, y + 8, 9, uiPalette::WIND);
+    screen->setFont(&HomeSmall);
+    screen->setTextSize(1);
+    screen->setTextColor(color);
+    screen->setCursor(x, baseline);
+    const uint8_t *cursor = reinterpret_cast<const uint8_t *>(text);
+    while (*cursor)
+    {
+        // GFXfont przyjmuje pojedynczy bajt, ostatnie cztery pozycje są zarezerwowane.
+        uint16_t code = readCharacter(cursor);
+        switch (code)
+        {
+        case 0xB0: code = 123; break;
+        case 0x142: code = 124; break;
+        case 0x15A: code = 125; break;
+        case 0x17A: code = 126; break;
+        }
+        screen->write(code);
+    }
+    screen->setFont(nullptr);
+    return screen->getCursorX();
+}
+
+#if DEBUG_HOME
+time_t sampleTime(int hour, int minute)
+{
+    tm localTime = {};
+    localTime.tm_year = 2026 - 1900;
+    localTime.tm_mon = 11;
+    localTime.tm_mday = 12;
+    localTime.tm_hour = hour;
+    localTime.tm_min = minute;
+    localTime.tm_isdst = -1;
+    return mktime(&localTime);
+}
+#endif
+
+time_t homeTime()
+{
+#if DEBUG_HOME
+    static const time_t fixedTime = sampleTime(13, 32);
+    return fixedTime;
+#else
+    return time(nullptr);
+#endif
 }
 
 bool isDaytime(const weatherManager::CurrentWeather &weather)
 {
-    const time_t now = time(nullptr);
+    const time_t now = homeTime();
     return now >= weather.sunrise && now < weather.sunset;
 }
 
@@ -77,7 +140,7 @@ void drawIconById(Arduino_GFX &display, int16_t x, int16_t y,
     }
     else
     {
-        display.draw16bitRGBBitmap(x, y, icon.large, 40, 40);
+        display.draw16bitRGBBitmap(x, y, icon.large, 48, 48);
     }
 }
 
@@ -90,13 +153,23 @@ void invalidateRenderedHome()
 
 void drawClockCell(uint8_t index, char digit)
 {
+    if (digit == ':')
+    {
+        screen->fillRect(39, 30, 3, 3, uiPalette::PRIMARY);
+        screen->fillRect(39, 39, 3, 3, uiPalette::PRIMARY);
+        return;
+    }
+    int16_t cellX = CLOCK_X + index * CLOCK_CELL_WIDTH;
+    if (index > 2)
+    {
+        cellX -= 8;
+    }
     clockCanvas.fillScreen(uiPalette::BACKGROUND);
     if (digit == '-')
     {
-        clockCanvas.drawFastHLine(5, 13, 6, uiPalette::PRIMARY);
-        screen->draw16bitRGBBitmap(CLOCK_X + index * CLOCK_CELL_WIDTH, CLOCK_Y,
-                                   clockCanvas.getFramebuffer(), CLOCK_CELL_WIDTH,
-                                   CLOCK_CELL_HEIGHT);
+        clockCanvas.drawFastHLine(5, 12, 6, uiPalette::PRIMARY);
+        screen->draw16bitRGBBitmap(cellX, CLOCK_Y, clockCanvas.getFramebuffer(),
+                                   CLOCK_CELL_WIDTH, CLOCK_CELL_HEIGHT);
         return;
     }
     clockCanvas.setFont(&RobotoCondensedMedium);
@@ -113,29 +186,29 @@ void drawClockCell(uint8_t index, char digit)
     const int16_t cursorY = (CLOCK_CELL_HEIGHT - boundsHeight) / 2 - boundsY;
     clockCanvas.setCursor(cursorX, cursorY);
     clockCanvas.print(glyph);
-    screen->draw16bitRGBBitmap(CLOCK_X + index * CLOCK_CELL_WIDTH, CLOCK_Y,
+    screen->draw16bitRGBBitmap(cellX, CLOCK_Y,
                                clockCanvas.getFramebuffer(), CLOCK_CELL_WIDTH,
                                CLOCK_CELL_HEIGHT);
 }
 
 void drawClock(bool timeSynchronized)
 {
-    char date[20] = "--.--";
+    char date[20] = "--, -- ---";
     char clock[6] = "--:--";
     if (timeSynchronized)
     {
-        const time_t now = time(nullptr);
+        const time_t now = homeTime();
         tm localTime;
         localtime_r(&now, &localTime);
-        snprintf(date, sizeof(date), "%s %02d.%02d", WEEKDAYS[localTime.tm_wday],
-                 localTime.tm_mday, localTime.tm_mon + 1);
+        snprintf(date, sizeof(date), "%s, %02d %s", WEEKDAYS[localTime.tm_wday],
+                 localTime.tm_mday, MONTHS[localTime.tm_mon]);
         snprintf(clock, sizeof(clock), "%02d:%02d", localTime.tm_hour, localTime.tm_min);
     }
 
     if (strcmp(date, displayedDate) != 0)
     {
-        screen->fillRect(0, 0, 98, 20, uiPalette::BACKGROUND);
-        drawText(*screen, 4, 7, date, 1, uiPalette::SECONDARY);
+        screen->fillRect(0, 0, CENTER_X, 22, uiPalette::BACKGROUND);
+        drawLabel(7, 17, date, uiPalette::SECONDARY);
         strcpy(displayedDate, date);
     }
 
@@ -143,8 +216,8 @@ void drawClock(bool timeSynchronized)
     {
         if (strcmp(clock, displayedClock) != 0)
         {
-            screen->fillRect(4, CLOCK_Y, 90, CLOCK_CELL_HEIGHT, uiPalette::BACKGROUND);
-            drawText(*screen, 4, CLOCK_Y, clock, 3, uiPalette::PRIMARY);
+            screen->fillRect(0, CLOCK_Y, CENTER_X, CLOCK_CELL_HEIGHT, uiPalette::BACKGROUND);
+            drawText(*screen, 7, CLOCK_Y + 4, clock, 2, uiPalette::PRIMARY);
             strcpy(displayedClock, clock);
         }
         return;
@@ -160,153 +233,147 @@ void drawClock(bool timeSynchronized)
     strcpy(displayedClock, clock);
 }
 
-int16_t drawLargeTemperature(const char *temperature)
+void formatReading(char *text, size_t capacity, float value)
 {
-    screen->setFont(&RobotoCondensedMedium);
-    screen->setTextSize(1);
-    int16_t boundsX;
-    int16_t boundsY;
-    uint16_t boundsWidth;
-    uint16_t boundsHeight;
-    screen->getTextBounds(temperature, 0, 0, &boundsX, &boundsY,
-                          &boundsWidth, &boundsHeight);
-
-    if (boundsWidth > 59 || boundsWidth == 0)
+    // Po zaokrągleniu liczba może zyskać dodatkową cyfrę.
+    const int length = snprintf(text, capacity, "%.1f", value);
+    if (!isfinite(value) || length < 0 || static_cast<size_t>(length) >= capacity)
     {
-        // Wyjątkowo szeroka wartość nie może wejść w prawą sekcję ekranu.
-        screen->setFont(nullptr);
-        if (strlen(temperature) > 5)
-        {
-            drawText(*screen, 140, 23, temperature, 1, uiPalette::PRIMARY);
-            return 140 + strlen(temperature) * 6;
-        }
-        drawText(*screen, 140, 23, temperature, 2, uiPalette::PRIMARY);
-        return 140 + strlen(temperature) * 12;
+        strcpy(text, "--");
     }
-
-    int16_t temperatureX = 143;
-    if (boundsWidth > 55)
-    {
-        temperatureX = 140;
-    }
-    screen->setTextColor(uiPalette::PRIMARY);
-    screen->setCursor(temperatureX - boundsX, 23 - boundsY);
-    screen->print(temperature);
-    screen->setFont(nullptr);
-    return temperatureX + boundsWidth;
 }
 
 void drawCenter(bool hasWeather, const weatherManager::CurrentWeather &weather)
 {
-    screen->fillRect(100, 0, 102, 76, uiPalette::BACKGROUND);
-    if (!hasWeather)
+    screen->fillRect(CENTER_X, 0, SEPARATOR_X - CENTER_X, 76, uiPalette::BACKGROUND);
+    char temperature[6] = "--";
+    char apparent[7] = "--";
+    uint8_t code = 255;
+    if (hasWeather)
     {
-        drawWeatherIcon(*screen, 102, 18, 255, true);
-        drawLargeTemperature("--");
-        drawText(*screen, 143, 52, "Odczuwalna", 1, uiPalette::SECONDARY, 5);
-        drawText(*screen, 145, 63, "-- C", 1, uiPalette::COLD);
-        return;
+        code = weather.weatherCode;
+        formatReading(temperature, sizeof(temperature), weather.temperature);
+        formatReading(apparent, sizeof(apparent), weather.apparentTemperature);
+    }
+    drawWeatherIcon(*screen, CENTER_X, 14, code, hasWeather && isDaytime(weather));
+
+    screen->setFont(&RobotoCondensedMedium);
+    screen->setTextSize(1);
+    int16_t boundsX;
+    int16_t boundsY;
+    uint16_t width;
+    uint16_t height;
+    screen->getTextBounds(temperature, 0, 0, &boundsX, &boundsY, &width, &height);
+    const bool showUnit = strcmp(temperature, "--") != 0;
+    if (showUnit)
+    {
+        width += 12;
+    }
+    screen->setTextColor(uiPalette::PRIMARY);
+    screen->setCursor(TEMPERATURE_CENTER - width / 2 - boundsX, 38);
+    screen->print(temperature);
+    screen->setFont(nullptr);
+    if (showUnit)
+    {
+        drawLabel(screen->getCursorX() + 1, 28, "°C", uiPalette::PRIMARY);
     }
 
-    drawWeatherIcon(*screen, 102, 18, weather.weatherCode, isDaytime(weather));
-
-    char temperature[12];
-    dtostrf(weather.temperature, 0, 1, temperature);
-    const int16_t temperatureRight = drawLargeTemperature(temperature);
-    if (temperatureRight < 194)
+    // Wyśrodkuj cały wiersz, uwzględniając znak, kropkę i odstęp przed jednostką.
+    screen->setFont(&HomeSmall);
+    screen->getTextBounds(apparent, 0, 0, &boundsX, &boundsY, &width, &height);
+    screen->setFont(nullptr);
+    const bool showApparentUnit = strcmp(apparent, "--") != 0;
+    if (showApparentUnit)
     {
-        drawText(*screen, temperatureRight + 2, 25, "C", 1, uiPalette::SECONDARY);
+        width += 12;
     }
-    else
+    constexpr int16_t LABEL_WIDTH = 27;
+    const int16_t labelX = TEMPERATURE_CENTER - (LABEL_WIDTH + width) / 2;
+    const int16_t valueX = drawLabel(labelX, 58, "Odcz.", uiPalette::SECONDARY);
+    const int16_t unitX = drawLabel(valueX + 3, 58, apparent, uiPalette::COLD);
+    if (showApparentUnit)
     {
-        drawText(*screen, 191, 43, "C", 1, uiPalette::SECONDARY);
-    }
-
-    char apparentTemperature[12];
-    dtostrf(weather.apparentTemperature, 0, 1, apparentTemperature);
-    drawText(*screen, 143, 52, "Odczuwalna", 1, uiPalette::SECONDARY, 5);
-    drawText(*screen, 143, 63, apparentTemperature, 1, uiPalette::COLD);
-    const int16_t apparentWidth = strlen(apparentTemperature) * 6;
-    if (143 + apparentWidth + 8 < 202)
-    {
-        drawText(*screen, 143 + apparentWidth + 3, 63, "C", 1, uiPalette::COLD);
+        drawLabel(unitX + 1, 58, "°C", uiPalette::COLD);
     }
 }
 
 void drawRight(bool wifiConnected, bool hasWeather, bool stale,
                const weatherManager::CurrentWeather &weather)
 {
-    screen->fillRect(204, 0, 80, 76, uiPalette::BACKGROUND);
-
+    screen->fillRect(SEPARATOR_X + 1, 0, screen->width() - SEPARATOR_X - 1, 76,
+                     uiPalette::BACKGROUND);
     if (!wifiConnected)
     {
-        drawText(*screen, 207, 0, "Brak połączenia", 1, uiPalette::SECONDARY, 5);
+        drawLabel(215, 12, "Brak Wi-Fi", uiPalette::SECONDARY);
     }
     else if (!hasWeather)
     {
-        drawText(*screen, 224, 0, "Pobieranie", 1, uiPalette::SECONDARY);
+        drawLabel(215, 12, "Pobieranie", uiPalette::SECONDARY);
     }
     else if (stale)
     {
-        drawText(*screen, 218, 0, "Nieaktualne", 1, uiPalette::SECONDARY);
+        drawLabel(215, 12, "Nieaktualne", uiPalette::SECONDARY);
     }
 
-    drawDrop(*screen, 208, 12, uiPalette::COLD);
-    drawWind(*screen, 208, 32);
-    screen->drawFastHLine(207, 63, 13, uiPalette::SUN);
-    screen->drawCircle(213, 59, 4, uiPalette::SUN);
-
-    if (!hasWeather)
+    char humidity[4] = "--";
+    char wind[6] = "--";
+    char sunrise[6] = "--:--";
+    char sunset[6] = "--:--";
+    if (hasWeather)
     {
-        drawText(*screen, 225, 15, "--%", 1, uiPalette::PRIMARY);
-        drawText(*screen, 225, 35, "-- km/h", 1, uiPalette::PRIMARY);
-        drawText(*screen, 225, 51, "--:--", 1, uiPalette::PRIMARY);
-        drawText(*screen, 225, 63, "--:--", 1, uiPalette::SECONDARY);
-        return;
+        snprintf(humidity, sizeof(humidity), "%u", static_cast<unsigned>(weather.humidity));
+        formatReading(wind, sizeof(wind), weather.windSpeed);
+        tm localTime;
+        localtime_r(&weather.sunrise, &localTime);
+        strftime(sunrise, sizeof(sunrise), "%H:%M", &localTime);
+        localtime_r(&weather.sunset, &localTime);
+        strftime(sunset, sizeof(sunset), "%H:%M", &localTime);
     }
 
-    char humidity[8];
-    snprintf(humidity, sizeof(humidity), "%u%%", static_cast<unsigned>(weather.humidity));
-    drawText(*screen, 225, 15, humidity, 1, uiPalette::PRIMARY);
-
-    char wind[12];
-    dtostrf(weather.windSpeed, 0, 1, wind);
-    drawText(*screen, 225, 35, wind, 1, uiPalette::PRIMARY);
-    const int16_t windWidth = strlen(wind) * 6;
-    if (225 + windWidth + 24 <= 284)
-    {
-        drawText(*screen, 225 + windWidth + 3, 35, "km/h", 1, uiPalette::SECONDARY);
-    }
-
-    tm localTime;
-    char sunTime[6];
-    localtime_r(&weather.sunrise, &localTime);
-    strftime(sunTime, sizeof(sunTime), "%H:%M", &localTime);
-    drawText(*screen, 225, 51, sunTime, 1, uiPalette::PRIMARY);
-    localtime_r(&weather.sunset, &localTime);
-    strftime(sunTime, sizeof(sunTime), "%H:%M", &localTime);
-    drawText(*screen, 225, 63, sunTime, 1, uiPalette::SECONDARY);
+    screen->drawBitmap(213, 15, DROP, 9, 12, uiPalette::COLD);
+    screen->drawBitmap(211, 33, WIND, 12, 11, uiPalette::WIND);
+    screen->drawBitmap(211, 55, SUN, 11, 8, uiPalette::SUN);
+    const int16_t percentX = drawLabel(RIGHT_TEXT_X, 25, humidity, uiPalette::PRIMARY);
+    drawLabel(percentX + 2, 25, "%", uiPalette::PRIMARY);
+    const int16_t unitX = drawLabel(RIGHT_TEXT_X, 43, wind, uiPalette::PRIMARY);
+    drawLabel(unitX + 3, 43, "km/h", uiPalette::CLOUD);
+    drawLabel(225, 63, sunrise, uiPalette::PRIMARY);
+    drawLabel(251, 63, "/", uiPalette::SECONDARY);
+    drawLabel(256, 63, sunset, uiPalette::PRIMARY);
 }
 
 void drawHome(bool wifiConnected, bool timeSynchronized)
 {
+#if DEBUG_HOME
+    const weatherManager::CurrentWeather weather = {
+        0.2f, -5.2f, 80, 2, 19.7f, sampleTime(7, 51), sampleTime(15, 28)};
+    const bool hasWeather = true;
+    const bool stale = false;
+#else
     weatherManager::CurrentWeather weather = {};
     const bool hasWeather = weatherManager::getCurrent(weather);
     const bool stale = weatherManager::isStale();
+#endif
     screen->fillScreen(uiPalette::BACKGROUND);
     invalidateRenderedHome();
-    drawSeparator(*screen, 98, 10, 56);
-    drawSeparator(*screen, 202, 10, 56);
+    drawSeparator(*screen, SEPARATOR_X, 10, 56);
     drawClock(timeSynchronized);
-    drawText(*screen, 4, 60, "Gdynia", 1, uiPalette::SECONDARY);
+    screen->drawBitmap(7, 56, PIN, 8, 10, uiPalette::SECONDARY);
+    drawLabel(19, 66, "Gdynia", uiPalette::PRIMARY);
     drawCenter(hasWeather, weather);
     drawRight(wifiConnected, hasWeather, stale, weather);
     lastWifiConnected = wifiConnected;
     lastHadWeather = hasWeather;
     lastStale = stale;
     lastWasDay = hasWeather && timeSynchronized && isDaytime(weather);
+#if !DEBUG_HOME
     lastWeatherRevision = weatherManager::revision();
-    lastDisplayedMinute = timeSynchronized ? time(nullptr) / 60 : -1;
+#endif
+    lastDisplayedMinute = -1;
+    if (timeSynchronized)
+    {
+        lastDisplayedMinute = homeTime() / 60;
+    }
 }
 
 void drawBrightnessPopup()
@@ -334,14 +401,14 @@ void drawIconTestScreen()
     const weatherIcons::IconDescription &description = weatherIcons::DESCRIPTIONS[iconTestIndex];
     const weatherIcons::IconId iconId = static_cast<weatherIcons::IconId>(iconTestIndex);
     screen->fillScreen(uiPalette::BACKGROUND);
-    drawIconById(*screen, 7, 18, iconId, 40);
-    drawIconById(*screen, 55, 27, iconId, 24);
+    drawIconById(*screen, 4, 14, iconId, 48);
+    drawIconById(*screen, 58, 26, iconId, 24);
     drawText(*screen, 91, 10, description.name, 1, uiPalette::PRIMARY, 5);
 
     char details[40];
     snprintf(details, sizeof(details), "WMO %s", description.codes);
     drawText(*screen, 91, 32, details, 1, uiPalette::SECONDARY);
-    snprintf(details, sizeof(details), "Ikona %u/%u | 40 + 24 px",
+    snprintf(details, sizeof(details), "Ikona %u/%u | 48 + 24 px",
              static_cast<unsigned>(iconTestIndex + 1),
              static_cast<unsigned>(weatherIcons::ICON_COUNT));
     drawText(*screen, 91, 48, details, 1, uiPalette::HIGH_CLOUD);
@@ -375,15 +442,10 @@ void drawText(Arduino_GFX &display, int16_t x, int16_t y, const char *text,
     display.setTextSize(size);
     display.setTextColor(color);
     int16_t letterX = x;
-    for (const uint8_t *cursor = reinterpret_cast<const uint8_t *>(text); *cursor != 0; cursor++)
+    const uint8_t *cursor = reinterpret_cast<const uint8_t *>(text);
+    while (*cursor)
     {
-        uint16_t code = *cursor;
-        if ((*cursor & 0xE0) == 0xC0 && cursor[1] != 0)
-        {
-            code = ((*cursor & 0x1F) << 6) | (cursor[1] & 0x3F);
-            cursor++;
-        }
-
+        const uint16_t code = readCharacter(cursor);
         char glyph = '?';
         char accent = 0;
         if (code < 128)
@@ -615,6 +677,8 @@ void begin(Arduino_GFX &display)
     lastInteractionAt = millis();
 #if DEBUG_ICONS
     drawIconTestScreen();
+#elif DEBUG_HOME
+    drawHome(true, true);
 #else
     drawHome(false, false);
 #if DEBUG_GUI
@@ -785,7 +849,8 @@ bool update(bool wifiConnected, bool timeSynchronized)
         drawHome(wifiConnected, timeSynchronized);
     }
 
-    const time_t minute = timeSynchronized ? time(nullptr) / 60 : -1;
+#if !DEBUG_HOME
+    const time_t minute = timeSynchronized ? homeTime() / 60 : -1;
     if (minute != lastDisplayedMinute)
     {
         lastDisplayedMinute = minute;
@@ -817,6 +882,7 @@ bool update(bool wifiConnected, bool timeSynchronized)
     lastHadWeather = hasWeather;
     lastStale = stale;
     lastWifiConnected = wifiConnected;
+#endif
     return false;
 }
 
