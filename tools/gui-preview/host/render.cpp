@@ -86,6 +86,7 @@ int main()
     };
     const Scene scenes[] = {
         {localTimestamp(13, 32), {0.2f, -5.2f, 80, 2, 19.7f, sunrise, sunset}},
+        {localTimestamp(13, 32, 13), {0.2f, -6.4f, 80, 2, 19.7f, localTimestamp(7, 51, 13), localTimestamp(15, 28, 13)}},
         {localTimestamp(20, 53), {-1.7f, -4.9f, 84, 2, 12.0f, sunrise, sunset}},
         {localTimestamp(7, 12), {-25.8f, -31.2f, 92, 71, 8.0f, sunrise, sunset}},
         {localTimestamp(15, 48), {35.9f, 39.1f, 46, 0, 5.8f, sunrise, localTimestamp(20, 0)}},

@@ -173,7 +173,7 @@ def generate_icons():
 
 
 # Dziewięć wierszy, jedna cyfra w komórce o szerokości 6 px z odstępem.
-PIXEL_DIGITS = (
+TIME_DIGITS = (
     (14, 17, 17, 17, 17, 17, 17, 17, 14),
     (4, 12, 20, 4, 4, 4, 4, 4, 14),
     (14, 17, 17, 1, 2, 4, 8, 16, 31),
@@ -187,41 +187,57 @@ PIXEL_DIGITS = (
 )
 
 
-# W tej skali niektóre znaki tracą prześwity lub cienkie kreski.
+# Ręczne korekty konturów na siatce LCD. Cyfry mają wspólną szerokość.
+DIGITS = (
+    (12, 18, 33, 33, 33, 33, 33, 33, 18, 12),
+    (4, 12, 20, 4, 4, 4, 4, 4, 4, 4),
+    (30, 33, 33, 1, 2, 4, 8, 16, 32, 63),
+    (30, 33, 1, 2, 12, 2, 1, 1, 33, 30),
+    (2, 6, 10, 10, 18, 18, 34, 63, 2, 2),
+    (31, 16, 16, 32, 62, 1, 1, 1, 33, 30),
+    (6, 8, 16, 32, 46, 49, 33, 33, 33, 30),
+    (63, 1, 2, 2, 4, 4, 8, 8, 16, 16),
+    (30, 33, 33, 18, 12, 18, 33, 33, 33, 30),
+    (30, 33, 33, 33, 35, 29, 1, 2, 4, 24),
+)
+
 PIXEL_GLYPHS = {
     # szerokość, położenie względem linii bazowej, wiersze
-    "°": (4, -9, [6, 9, 9, 6]),
-    "C": (5, -9, [14, 17, 16, 16, 16, 16, 16, 17, 14]),
-    "O": (5, -9, [14, 17, 17, 17, 17, 17, 17, 17, 14]),
-    "d": (5, -9, [1, 1, 1, 13, 19, 17, 17, 19, 13]),
-    "c": (4, -6, [6, 9, 8, 8, 9, 6]),
-    "z": (4, -6, [15, 1, 2, 4, 8, 15]),
-    "Ś": (5, -12, [2, 4, 0, 14, 17, 16, 16, 14, 1, 1, 17, 14]),
-    "ź": (4, -9, [2, 4, 0, 15, 1, 2, 4, 8, 15]),
-    "S": (5, -9, [14, 17, 16, 16, 14, 1, 1, 17, 14]),
-    "o": (5, -6, [14, 17, 17, 17, 17, 14]),
-    "g": (5, -6, [13, 19, 17, 17, 19, 13, 1, 17, 14]),
-    "u": (5, -6, [17, 17, 17, 17, 19, 13]),
-    "n": (5, -6, [22, 25, 17, 17, 17, 17]),
-    "s": (4, -6, [7, 8, 6, 1, 1, 14]),
-    "ł": (5, -9, [4, 4, 5, 6, 12, 20, 4, 4, 2]),
-    "a": (5, -6, [14, 1, 15, 17, 19, 13]),
-    "w": (7, -6, [65, 65, 73, 73, 42, 20]),
+    "U": (7, -10, [65, 65, 65, 65, 65, 65, 65, 65, 34, 28]),
+    "w": (9, -8, [257, 257, 273, 146, 170, 170, 68, 68]),
+    "s": (5, -8, [14, 17, 16, 12, 2, 1, 17, 14]),
+    "a": (6, -8, [30, 33, 1, 15, 17, 33, 35, 29]),
+    "n": (6, -8, [46, 49, 33, 33, 33, 33, 33, 33]),
+    "o": (6, -8, [30, 33, 33, 33, 33, 33, 33, 30]),
+    "S": (6, -10, [30, 33, 32, 16, 12, 2, 1, 1, 33, 30]),
+    "%": (9, -10, [192, 289, 290, 292, 200, 22, 41, 73, 137, 6]),
+    "N": (7, -10, [65, 97, 81, 81, 73, 73, 69, 69, 67, 65]),
+    "r": (4, -8, [11, 12, 8, 8, 8, 8, 8, 8]),
+    "°": (4, -10, [6, 9, 9, 6]),
+    "C": (6, -10, [14, 17, 32, 32, 32, 32, 32, 32, 17, 14]),
+    "O": (7, -10, [28, 34, 65, 65, 65, 65, 65, 65, 34, 28]),
+    "c": (5, -8, [14, 17, 16, 16, 16, 16, 17, 14]),
+    "z": (5, -8, [31, 1, 2, 4, 4, 8, 16, 31]),
+    "ł": (5, -11, [4, 4, 4, 5, 6, 12, 20, 4, 4, 4, 4]),
+    "Ś": (6, -13, [2, 4, 0, 30, 33, 32, 16, 12, 2, 1, 1, 33, 30]),
+    "ź": (5, -11, [2, 4, 0, 31, 1, 2, 4, 4, 8, 16, 31]),
     "-": (4, -5, [15]),
     ".": (1, -1, [1]),
     ":": (1, -7, [1, 0, 0, 0, 1]),
     "/": (3, -8, [1, 1, 1, 2, 2, 2, 4, 4, 4]),
-    "k": (4, -8, [8, 8, 9, 10, 12, 12, 10, 9]),
+    "k": (4, -9, [8, 8, 8, 9, 10, 12, 12, 10, 9]),
     "m": (7, -6, [118, 73, 73, 73, 73, 73]),
-    "h": (4, -8, [8, 8, 14, 9, 9, 9, 9, 9]),
-    "%": (7, -9, [48, 73, 74, 52, 8, 22, 41, 73, 6]),
+    "h": (4, -9, [8, 8, 8, 14, 9, 9, 9, 9, 9]),
 }
 
 
-def small_glyph(font, character):
+def small_glyph(font, character, compact):
     if character.isdigit() or character in PIXEL_GLYPHS:
         if character.isdigit():
-            width, top, rows = 5, -9, PIXEL_DIGITS[int(character)]
+            if compact:
+                width, top, rows = 5, -9, TIME_DIGITS[int(character)]
+            else:
+                width, top, rows = 6, -10, DIGITS[int(character)]
         else:
             width, top, rows = PIXEL_GLYPHS[character]
         image = Image.new("1", (width, len(rows)))
@@ -236,17 +252,30 @@ def small_glyph(font, character):
     return image, image.width + 1, 0, bounds[1] - 14
 
 
-def generate_font(small=False):
-    size = 12 if small else 29
-    name = "HomeSmall" if small else "RobotoCondensedMedium"
-    characters = "".join(map(chr, range(32, 123))) + "°łŚź" if small else "-./0123456789:"
-    font = ImageFont.truetype(str(ROOT / "assets" / "fonts" / "RobotoCondensed.ttf"), size)
-    font.set_variation_by_axes([500])
+def generate_font(name):
+    small = name != "RobotoCondensedMedium"
+    compact = name == "HomeTimes"
+    characters = "-./0123456789:"
+    if compact:
+        size = 12
+        font = None
+    elif small:
+        size = 14
+        characters = "".join(map(chr, range(32, 123))) + "°łŚź"
+        source = "tools/gui-preview/fonts/Roboto.ttf"
+        axes = [350, 100]
+    else:
+        size = 29
+        source = "assets/fonts/RobotoCondensed.ttf"
+        axes = [500]
+    if not compact:
+        font = ImageFont.truetype(str(ROOT / source), size)
+        font.set_variation_by_axes(axes)
     glyphs = []
     bitmap = []
     for character in characters:
         if small:
-            mask, advance, x, y = small_glyph(font, character)
+            mask, advance, x, y = small_glyph(font, character, compact)
         else:
             bounds = font.getbbox(character, anchor="ls")
             x, y = bounds[:2]
@@ -265,12 +294,16 @@ def generate_font(small=False):
                     byte |= 0x80 >> index
             bitmap.append(byte)
         glyphs.append((offset, width, height, advance, x, y))
-    lines = ["#pragma once", "#include <Arduino_GFX_Library.h>",
-             "// Roboto Condensed Medium 12 px, SIL OFL 1.1." if small else
-             "// Roboto Condensed Medium 29 px, cyfry i znaki temperatury; SIL OFL 1.1.",
-             "// Źródło i licencja: assets/fonts/RobotoCondensed.ttf, assets/fonts/OFL.txt."]
-    if small:
-        lines.append("// Własne cyfry 5 × 9 px. Kody 123–126: ° ł Ś ź.")
+    lines = ["#pragma once", "#include <Arduino_GFX_Library.h>"]
+    if compact:
+        lines.append("// Wąskie cyfry 5 × 9 px do godzin i długich wartości.")
+    else:
+        if small:
+            lines.append("// Roboto 14 px z korektami, cyfry 6 × 10 px. Kody 123–126: ° ł Ś ź.")
+        else:
+            lines.append("// Roboto Condensed Medium 29 px, cyfry i znaki temperatury; SIL OFL 1.1.")
+        license_path = Path(source).with_name("OFL.txt").as_posix()
+        lines.append(f"// Źródło i licencja: {source}, {license_path}.")
     write_array(lines, name + "Bitmaps", bitmap, "uint8_t")
     lines.append("const GFXglyph " + name + "Glyphs[] PROGMEM = {")
     for offset, width, height, advance, x, y in glyphs:
@@ -294,5 +327,6 @@ if __name__ == "__main__":
         preview()
     else:
         generate_icons()
-        generate_font()
-        generate_font(small=True)
+        generate_font("RobotoCondensedMedium")
+        generate_font("HomeSmall")
+        generate_font("HomeTimes")

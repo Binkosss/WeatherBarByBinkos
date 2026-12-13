@@ -6,6 +6,7 @@
 #include "debug_config.h"
 #include "RobotoCondensedMedium.h"
 #include "HomeSmall.h"
+#include "HomeTimes.h"
 #include "weather_icons.h"
 #include "ui_config.h"
 #include "weather_manager.h"
@@ -76,9 +77,10 @@ uint16_t readCharacter(const uint8_t *&cursor)
     return code;
 }
 
-int16_t drawLabel(int16_t x, int16_t baseline, const char *text, uint16_t color)
+int16_t drawLabel(int16_t x, int16_t baseline, const char *text, uint16_t color,
+                  const GFXfont *font = &HomeSmall)
 {
-    screen->setFont(&HomeSmall);
+    screen->setFont(font);
     screen->setTextSize(1);
     screen->setTextColor(color);
     screen->setCursor(x, baseline);
@@ -267,7 +269,7 @@ void drawCenter(bool hasWeather, const weatherManager::CurrentWeather &weather)
     const bool showUnit = strcmp(temperature, "--") != 0;
     if (showUnit)
     {
-        width += 12;
+        width += 13;
     }
     screen->setTextColor(uiPalette::PRIMARY);
     screen->setCursor(TEMPERATURE_CENTER - width / 2 - boundsX, 38);
@@ -279,18 +281,23 @@ void drawCenter(bool hasWeather, const weatherManager::CurrentWeather &weather)
     }
 
     // Wyśrodkuj cały wiersz, uwzględniając znak, kropkę i odstęp przed jednostką.
-    screen->setFont(&HomeSmall);
+    const GFXfont *valueFont = &HomeSmall;
+    if (strlen(apparent) > 5)
+    {
+        valueFont = &HomeTimes;
+    }
+    screen->setFont(valueFont);
     screen->getTextBounds(apparent, 0, 0, &boundsX, &boundsY, &width, &height);
     screen->setFont(nullptr);
     const bool showApparentUnit = strcmp(apparent, "--") != 0;
     if (showApparentUnit)
     {
-        width += 12;
+        width += 13;
     }
-    constexpr int16_t LABEL_WIDTH = 27;
+    constexpr int16_t LABEL_WIDTH = 32;
     const int16_t labelX = TEMPERATURE_CENTER - (LABEL_WIDTH + width) / 2;
     const int16_t valueX = drawLabel(labelX, 58, "Odcz.", uiPalette::SECONDARY);
-    const int16_t unitX = drawLabel(valueX + 3, 58, apparent, uiPalette::COLD);
+    const int16_t unitX = drawLabel(valueX + 3, 58, apparent, uiPalette::COLD, valueFont);
     if (showApparentUnit)
     {
         drawLabel(unitX + 1, 58, "°C", uiPalette::COLD);
@@ -304,15 +311,15 @@ void drawRight(bool wifiConnected, bool hasWeather, bool stale,
                      uiPalette::BACKGROUND);
     if (!wifiConnected)
     {
-        drawLabel(215, 12, "Brak Wi-Fi", uiPalette::SECONDARY);
+        drawLabel(212, 13, "Brak Wi-Fi", uiPalette::SECONDARY);
     }
     else if (!hasWeather)
     {
-        drawLabel(215, 12, "Pobieranie", uiPalette::SECONDARY);
+        drawLabel(212, 13, "Pobieranie", uiPalette::SECONDARY);
     }
     else if (stale)
     {
-        drawLabel(215, 12, "Nieaktualne", uiPalette::SECONDARY);
+        drawLabel(212, 13, "Nieaktualne", uiPalette::SECONDARY);
     }
 
     char humidity[4] = "--";
@@ -337,9 +344,9 @@ void drawRight(bool wifiConnected, bool hasWeather, bool stale,
     drawLabel(percentX + 2, 25, "%", uiPalette::PRIMARY);
     const int16_t unitX = drawLabel(RIGHT_TEXT_X, 43, wind, uiPalette::PRIMARY);
     drawLabel(unitX + 3, 43, "km/h", uiPalette::CLOUD);
-    drawLabel(225, 63, sunrise, uiPalette::PRIMARY);
+    drawLabel(225, 63, sunrise, uiPalette::PRIMARY, &HomeTimes);
     drawLabel(251, 63, "/", uiPalette::SECONDARY);
-    drawLabel(256, 63, sunset, uiPalette::PRIMARY);
+    drawLabel(256, 63, sunset, uiPalette::PRIMARY, &HomeTimes);
 }
 
 void drawHome(bool wifiConnected, bool timeSynchronized)
@@ -359,7 +366,7 @@ void drawHome(bool wifiConnected, bool timeSynchronized)
     drawSeparator(*screen, SEPARATOR_X, 10, 56);
     drawClock(timeSynchronized);
     screen->drawBitmap(7, 56, PIN, 8, 10, uiPalette::SECONDARY);
-    drawLabel(19, 66, "Gdynia", uiPalette::PRIMARY);
+    drawLabel(20, 66, "Gdynia", uiPalette::PRIMARY);
     drawCenter(hasWeather, weather);
     drawRight(wifiConnected, hasWeather, stale, weather);
     lastWifiConnected = wifiConnected;

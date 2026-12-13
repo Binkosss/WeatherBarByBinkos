@@ -14,7 +14,7 @@ Potrzebne są Python z Pillow, g++ (na tym komputerze MinGW z PlatformIO) i źr�
 
 Skrypt kompiluje `src/gui.cpp` i oryginalne `Arduino_G.cpp`, `Arduino_GFX.cpp` oraz `Arduino_Canvas.cpp`. Pliki w `host/` dostarczają czas, dane, obsługę Print i zastępstwa sprzętu. Sceny zmieniaj w `host/render.cpp`, układ w `src/gui.cpp`. Python odczytuje RGB565, sprawdza marginesy i zapisuje obrazy w `rendered/`. PNG 4× powstają przez powielanie pikseli. Starsze A/B/C to archiwalne makiety.
 
-Sprawdzane są start, pobieranie, dzień, noc, mróz, upał, silny wiatr i nieaktualne dane z wartościami granicznymi. Skrypt porównuje całą ramkę z `DEBUG_HOME=1` z wynikiem zwykłego `gui::update()` dla tej samej próbki. Pliki robocze trafiają do `.pio/gui-preview/`.
+Sprawdzane są start, pobieranie, dzień, niedzielna data z temperaturą odczuwalną −6,4°C, noc, mróz, upał, silny wiatr i nieaktualne dane z wartościami granicznymi. Skrypt porównuje całą ramkę z `DEBUG_HOME=1` z wynikiem zwykłego `gui::update()` dla tej samej próbki. Pliki robocze trafiają do `.pio/gui-preview/`.
 
 Na Pico można ustawić `DEBUG_HOME` na 1 przy `DEBUG_ICONS` równym 0. Po inicjalizacji LCD pojawia się sobota 12 grudnia 2026, 13:32, Gdynia. Powrót do zwykłej pracy wymaga kompilacji z `DEBUG_HOME=0`.
 

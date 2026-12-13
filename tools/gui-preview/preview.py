@@ -17,7 +17,7 @@ from PIL import Image, ImageChops
 
 WIDTH, HEIGHT = 284, 76
 FRAME_SIZE = WIDTH * HEIGHT * 2
-CASES = ("no-data", "loading", "standard-day", "night", "cold", "hot", "wind-humidity", "limits")
+CASES = ("no-data", "loading", "standard-day", "sunday", "night", "cold", "hot", "wind-humidity", "limits")
 
 
 def build(debug):
