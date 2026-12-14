@@ -25,6 +25,8 @@ Skrypt kompiluje `src/gui.cpp`, `src/gui_common.cpp`, automatycznie wszystkie `s
 
 Sprawdzane są start, pobieranie, dzień, niedzielna data z temperaturą odczuwalną −6,4°C, noc, mróz, upał, silny wiatr i nieaktualne dane z wartościami granicznymi. Próbki prognoz powstają wyłącznie w symulatorze. Testy obejmują zmianę godziny i dnia bez nowych danych, powrót po 60 s oraz zgodność odświeżenia z pełnym renderem po zamknięciu popupu. Skrypt porównuje całą ramkę z `DEBUG_HOME=1` z wynikiem zwykłego `gui::update()` dla tej samej próbki. Testy na komputerze sprawdzają też zmianę minuty, przywracanie obrazu po obu popupach i w trybie ikon pauzę oraz przełączanie. Pliki robocze trafiają do `.pio/gui-preview/`.
 
-W `include/Configs/debug_config.h` można ustawić `DEBUG_HOME` na 1 przy `DEBUG_ICONS` równym 0. Po inicjalizacji LCD pojawia się sobota 12 grudnia 2026, 13:32, Gdynia. Powrót do zwykłej pracy wymaga kompilacji z `DEBUG_HOME=0`.
+Podgląd na komputerze pokazuje przykładową pogodę dla Gdyni. Nie odczytuje lokalnego pliku `include/secrets.h`.
+
+W `include/Configs/debug_config.h` można ustawić `DEBUG_HOME` na 1 przy `DEBUG_ICONS` równym 0. Po inicjalizacji LCD pojawia się sobota 12 grudnia 2026, 13:32. Powrót do zwykłej pracy wymaga kompilacji z `DEBUG_HOME=0`.
 
 Pełny bufor 43 168 B jest alokowany tylko na komputerze. Odpada przesyłanie obrazu przez USB i wgrywanie firmware przy każdej zmianie. Test obejmuje skład pikseli przed sterownikiem ST7789. Kolory panelu, migotanie i czytelność z dystansu wymagają obserwacji fizycznego LCD.

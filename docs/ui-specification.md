@@ -1,11 +1,13 @@
 # WeatherBar — specyfikacja GUI i sterowania
 
 **Wersja** 1.1 · Osiem ekranów w firmware i symulatorze, do sprawdzenia na LCD
+**Podgląd interfejsu** [Galeria ośmiu ekranów](../tools/gui-preview/README.md)
 
 ## 1. Cel i zasady projektu
 
 WeatherBar jest niewielkim urządzeniem biurkowym (Desk Buddy), które stale pokazuje aktualną pogodę. Użytkownik ma odczytać najważniejsze informacje jednym spojrzeniem, a po dotknięciu przycisku uzyskać szczegóły i wykresy. Interfejs ma być spokojny, minimalistyczny i nie rozpraszać podczas pracy przy komputerze.
 
+Podglądy powstają z kodu interfejsu w rozdzielczości 284 × 76 px. Czytelność należy sprawdzić na fizycznym LCD.
 
 Przed implementacją należy przeczytać `AGENTS.md` i `.specify/memory/constitution.md`. Kod C++ ma być prosty, w stylu Allman, z opisowymi nazwami angielskimi i polskimi komentarzami. Nie wprowadzać zbędnych klas, frameworków GUI, wielowątkowości ani dodatkowych zależności. Nie zmieniać działającego LCD, Wi-Fi, NTP i API poza zakresem koniecznym do realizacji danego etapu.
 
@@ -167,7 +169,7 @@ Po 60 minutach bez aktualizacji Pogoda sygnalizuje nieaktualność tekstem, a po
 
 ### Podział kodu i dodawanie ekranów
 
-Konfiguracja sprzętu, GUI, diagnostyki i pogody oraz certyfikat HTTPS znajdują się w `include/Configs/`. Dane Wi-Fi pozostają w lokalnym `include/secrets.h` zgodnie ze wzorem `include/secrets.example.h`. Nazwa miejscowości i współrzędne są w `include/Configs/weather_config.h`.
+Konfiguracja sprzętu, GUI, diagnostyki i pogody oraz certyfikat HTTPS znajdują się w `include/Configs/`. Dane Wi-Fi, nazwę miejscowości i współrzędne wpisz do lokalnego `include/secrets.h` według wzoru `include/secrets.example.h`.
 
 - `src/gui.cpp` zarządza aktywnym widokiem, gestami, popupami i czasem bezczynności. Kolejność wpisów w `SCREENS` wyznacza kolejność nawigacji. W EEPROM pozostaje bajt `ScreenId` z `include/gui.h` (Pogoda = 0, kolejne widoki od 1 do 7 w kolejności z sekcji 4). Przy odczycie i zapisie akceptowane są wyłącznie zarejestrowane identyfikatory. Błędny odczyt oznacza start od Pogody.
 - `src/gui_common.cpp` udostępnia paletę, rysowanie glifów, tekstu, ikon WMO i separatorów przez `include/gui_common.h`. Bufor jednego glifu jest wspólny dla widoków i popupów.

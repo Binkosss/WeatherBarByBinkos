@@ -278,9 +278,7 @@ void printTime(time_t value, const char *format)
 
 void printWeather(const WeatherData &weather)
 {
-    Serial.print("Weather ");
-    Serial.print(weatherConfig::LOCATION_NAME);
-    Serial.print(" at ");
+    Serial.print("Weather at ");
     printTime(weather.currentTime, "%Y-%m-%d %H:%M");
     Serial.println();
     Serial.print("Temperature / feels like: ");

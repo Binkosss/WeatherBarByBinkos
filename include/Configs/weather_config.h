@@ -3,11 +3,23 @@
 #include <stdint.h>
 #include <stddef.h>
 
+#ifdef ARDUINO
+#include "secrets.h"
+#endif
+
 namespace weatherConfig
 {
+// Podglądy publikowane w repozytorium zawsze używają przykładowej lokalizacji.
+#ifdef WEATHER_LOCATION_NAME
+constexpr char LOCATION_NAME[] = WEATHER_LOCATION_NAME;
+constexpr float LATITUDE = WEATHER_LATITUDE;
+constexpr float LONGITUDE = WEATHER_LONGITUDE;
+#else
 constexpr char LOCATION_NAME[] = "Gdynia";
 constexpr float LATITUDE = 54.52f;
 constexpr float LONGITUDE = 18.53f;
+#endif
+
 constexpr uint32_t WIFI_RETRY_INTERVAL_MS = 10000;
 constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 15000;
 constexpr uint32_t NTP_RETRY_INTERVAL_MS = 30000;

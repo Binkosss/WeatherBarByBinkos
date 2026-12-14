@@ -2,7 +2,7 @@
 
 WeatherBar to biurkowy zegar z prognozą pogody na Raspberry Pi Pico W. Na ekranie 284 × 76 px obok godziny i daty widać temperaturę powietrza i temperaturę odczuwalną, wilgotność, prędkość wiatru oraz godziny wschodu i zachodu słońca.
 
-![Ekran główny WeatherBar z przykładowymi danymi dla Gdyni](tools/gui-preview/rendered/4x/standard-day-4x.png)
+![Ekran główny WeatherBar z przykładową pogodą dla Gdyni](tools/gui-preview/rendered/4x/standard-day-4x.png)
 
 Pico W pobiera dane z [Open-Meteo](https://open-meteo.com/) przez Wi-Fi co 15 minut. Nie potrzebujesz zewnętrznych czujników ani klucza API.
 
@@ -48,7 +48,7 @@ Wyświetlacz nie wymaga połączenia MISO. Domyślnie stan niski włącza podśw
 Potrzebujesz Gita i PlatformIO. Polecenia wykonaj w terminalu PlatformIO w katalogu z plikiem [platformio.ini](platformio.ini).
 
 1. Skopiuj [include/secrets.example.h](include/secrets.example.h) jako `include/secrets.h`. W kopii wpisz nazwę sieci w `WIFI_SSID` i hasło w `WIFI_PASSWORD`. Git ignoruje ten plik.
-2. W [weather_config.h](include/Configs/weather_config.h) ustaw miejscowość. Domyślnie jest to Gdynia. Wpisz nazwę widoczną na ekranie w `LOCATION_NAME`, a współrzędne używane do pobierania prognozy w `LATITUDE` i `LONGITUDE`.
+2. W tym samym pliku zastąp przykładową Gdynię swoją miejscowością. Ustaw nazwę na ekranie w `WEATHER_LOCATION_NAME` oraz szerokość i długość geograficzną w `WEATHER_LATITUDE` i `WEATHER_LONGITUDE`. Urządzenie wysyła współrzędne do Open-Meteo. Wystarczą współrzędne centrum miejscowości.
 3. Podłącz Pico W przez USB. Skompiluj projekt i wgraj go na płytkę.
 
    ```sh
@@ -65,5 +65,7 @@ Gdy na ekranie głównym pojawi się „Brak Wi-Fi”, urządzenie zachowa ostat
 Polecenie `pio device monitor -b 115200` pozwala sprawdzić w logach, czy urządzenie połączyło się z siecią, ustawiło czas i pobrało prognozę.
 
 ## Licencja
+
+Copyright 2026 Paweł Binkowski
 
 Kod projektu jest dostępny na licencji [Apache 2.0](LICENSE). Ikony Meteocons autorstwa Basa Miliusa są dostępne na licencji [MIT](assets/meteocons-flat/LICENSE), a krój pisma Roboto na licencji [SIL Open Font License 1.1](assets/fonts/OFL.txt).
