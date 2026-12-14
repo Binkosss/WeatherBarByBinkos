@@ -2,7 +2,7 @@
 
 WeatherBar to biurkowy zegar z prognozą pogody na Raspberry Pi Pico W. Na ekranie 284 × 76 px obok godziny i daty widać temperaturę powietrza i temperaturę odczuwalną, wilgotność, prędkość wiatru oraz godziny wschodu i zachodu słońca.
 
-**Etap rozwoju** — firmware i symulator obsługują osiem ekranów. Ich czytelność wymaga jeszcze sprawdzenia na fizycznym wyświetlaczu LCD.
+**Etap rozwoju** - firmware i symulator obsługują osiem ekranów. Ich czytelność wymaga jeszcze sprawdzenia na fizycznym wyświetlaczu LCD.
 
 ![Ekran główny WeatherBar z przykładową pogodą dla Gdyni](tools/gui-preview/rendered/4x/standard-day-4x.png)
 
@@ -45,7 +45,7 @@ Projekt wykorzystuje wyświetlacz SPI ze sterownikiem ST7789P3 oraz chwilowy prz
 | Podświetlenie LCD (PWM) | GP22 |
 | Wyjście przycisku | GP4 |
 
-Wyświetlacz nie wymaga połączenia MISO. Domyślnie stan niski włącza podświetlenie, a stan wysoki oznacza dotknięcie przycisku. Oba ustawienia można zmienić w [hardware_config.h](include/configs/hardware_config.h).
+Komunikacja z wyświetlaczem odbywa się jednokierunkowo przez SPI, dlatego linia MISO nie jest wymagana. Podświetlenie LCD jest sterowane sygnałem PWM o odwróconej polaryzacji (Active Low), natomiast przycisk dotykowy sygnalizuje aktywację stanem wysokim (Active High). Polaryzację obu sygnałów można skonfigurować w [hardware_config.h](include/configs/hardware_config.h).
 
 ## Pierwsze uruchomienie
 
