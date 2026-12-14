@@ -1,6 +1,7 @@
 #include <cassert>
 #include "Configs/ui_config.h"
 #include "gui.h"
+#include "screens/forecast.h"
 #include "weather_manager.h"
 
 uint32_t previewMillis = 0;
@@ -18,14 +19,24 @@ bool getCurrent(CurrentWeather &weather)
     return available;
 }
 
-// Sceny Pogody nie dostarczają prognoz.
-const HourlyForecast *getHourly(size_t)
+HourlyForecast hours[HOURLY_COUNT];
+DailyForecast days[DAILY_COUNT];
+
+const HourlyForecast *getHourly(size_t index)
 {
+    if (available && index < HOURLY_COUNT)
+    {
+        return &hours[index];
+    }
     return nullptr;
 }
 
-const DailyForecast *getDaily(size_t)
+const DailyForecast *getDaily(size_t index)
 {
+    if (available && index < DAILY_COUNT)
+    {
+        return &days[index];
+    }
     return nullptr;
 }
 
@@ -85,6 +96,92 @@ void checkIcons(uint16_t *frame)
     assert(memcmp(before, frame, sizeof(before)) != 0);
 }
 #elif !DEBUG_HOME
+void prepareForecast()
+{
+    using namespace weatherManager;
+    constexpr float temperatures[] = {
+        0.1f, 0.1f, 0, -0.2f, -0.4f, -0.7f, -1.1f, -1.5f,
+        -1.7f, -1.8f, -1.8f, -1.7f, -1.6f, -1.5f, -1.8f, -2.3f,
+        -2.6f, -2.9f, -2.4f, -1.5f, -0.6f, -0.2f, 0, 0.2f
+    };
+    constexpr uint8_t codes[] = {3, 3, 2, 1, 0, 0};
+    constexpr uint8_t rain[] = {0, 5, 5, 0, 0, 0, 10, 25, 50, 70, 55, 40,
+                                30, 20, 10, 5, 0, 0, 0, 10, 15, 5, 0, 0};
+    constexpr uint8_t dailyCodes[] = {3, 2, 1, 71, 61};
+    constexpr float lows[] = {-1.7f, -5.2f, -5.2f, -3.4f, 1.3f};
+    constexpr float highs[] = {0.2f, -1.3f, -0.1f, 1.3f, 4.7f};
+    tm local;
+    localtime_r(&previewTime, &local);
+    const int date = local.tm_mday;
+    const time_t start = localTimestamp(local.tm_hour, 0, date);
+    sample.pressureMsl = 1017.2f;
+    sample.windDirection = 288;
+    float shift = sample.temperature - 0.2f;
+    for (int i = 0; i < HOURLY_COUNT; i++)
+    {
+        const int j = (i + 23) % 24;
+        HourlyForecast &record = hours[i];
+        record.time = start + i * 3600;
+        localtime_r(&record.time, &local);
+        record.isDay = local.tm_hour >= 8 && local.tm_hour < 16;
+        record.temperature = temperatures[j] + shift;
+        record.weatherCode = codes[j % 6];
+        record.precipitationProbability = rain[j];
+        record.windSpeed = sample.windSpeed * (1 + 0.2f * sinf(j * 0.64f) - 0.08f * cosf(j * 0.39f));
+        record.cloudHigh = 8 + int(84 * powf(0.5f + 0.5f * cosf((j - 4) * 0.39f), 3));
+        record.cloudMid = 13 + int(76 * powf(0.5f + 0.5f * cosf((j - 3) * 0.39f), 2));
+        record.cloudLow = 9 + int(87 * (0.5f + 0.5f * sinf(j * 0.19f)));
+        if (sample.weatherCode == 71)
+        {
+            record.temperature = sample.temperature;
+            record.weatherCode = 71;
+            record.precipitationProbability = 100;
+        }
+        if (stale)
+        {
+            record.cloudHigh = CLOUD_UNKNOWN;
+            record.cloudMid = 0;
+            record.cloudLow = 100;
+            record.windSpeed = -1;
+            sample.pressureMsl = 0;
+        }
+    }
+    for (int i = 0; i < DAILY_COUNT; i++)
+    {
+        days[i] = {localTimestamp(0, 0, date + i), lows[i] + shift, highs[i] + shift,
+                   dailyCodes[i], localTimestamp(7, 51, date + i), localTimestamp(15, 28, date + i)};
+    }
+}
+
+void checkTimeWindow()
+{
+    using namespace gui::forecast;
+    const time_t hour = previewTime / 3600;
+    setHour(hour);
+    assert(at(0) == &weatherManager::hours[1]);
+    assert(at(23) == &weatherManager::hours[24]);
+    assert(day(0) == &weatherManager::days[0]);
+    setHour(hour + 1);
+    assert(at(0) == &weatherManager::hours[2]);
+    assert(at(23) == &weatherManager::hours[25]);
+    setHour(hour + 24);
+    assert(at(0) == &weatherManager::hours[25] && !at(1));
+    assert(day(0) == &weatherManager::days[1] && !day(4));
+    setHour(hour + 25);
+    assert(!at(0));
+    setHour(hour);
+}
+
+void checkRestore(uint16_t *frame)
+{
+    uint16_t before[284 * 76];
+    memcpy(before, frame, sizeof(before));
+    gui::showDefaultViewSaved();
+    previewMillis += uiConfig::DEFAULT_SCREEN_MESSAGE_MS;
+    gui::update(true, true);
+    assert(memcmp(before, frame, sizeof(before)) == 0);
+}
+
 void checkHome(uint16_t *frame)
 {
     using buttonManager::Gesture;
@@ -124,6 +221,19 @@ void checkHome(uint16_t *frame)
     previewMillis++;
     const bool saveBrightness = gui::update(true, true);
     assert(saveBrightness && memcmp(before, frame, sizeof(before)) == 0);
+
+    gui::handleGesture(Gesture::SingleTap);
+    previewMillis += uiConfig::HOME_TIMEOUT_MS;
+    gui::update(true, true);
+    assert(memcmp(before, frame, sizeof(before)) == 0);
+    for (int i = 1; i <= 8; i++)
+    {
+        gui::handleGesture(Gesture::SingleTap);
+        gui::handleGesture(Gesture::SetDefaultHold);
+        assert(gui::defaultView() == i % 8);
+        checkRestore(frame);
+    }
+    assert(memcmp(before, frame, sizeof(before)) == 0);
 }
 #endif
 
@@ -193,8 +303,14 @@ int main(int argc, char **argv)
         sample = scene.weather;
         version++;
         stale = sample.weatherCode == 255;
+        prepareForecast();
+        checkTimeWindow();
         gui::update(true, true);
         fwrite(display.getFramebuffer(), 2, pixels, output);
+        if (strcmp(argv[1], "home") != 0)
+        {
+            checkRestore(display.getFramebuffer());
+        }
     }
 #endif
     const bool failed = ferror(output);

@@ -30,6 +30,10 @@ def build(screen, debug=0):
         *sorted((SRC / "screens").glob("*.cpp")), GFX / "Arduino_G.cpp",
         GFX / "Arduino_GFX.cpp", GFX / "canvas/Arduino_Canvas.cpp", "-o", binary,
     ], check=True, cwd=BUILD)
+    return binary
+
+
+def render(binary, screen):
     result = subprocess.run([binary, screen], cwd=BUILD)
     if result.returncode:
         raise SystemExit(result.returncode)
@@ -53,7 +57,7 @@ def save(frame, name, folder):
     image = Image.new("RGB", (WIDTH, HEIGHT))
     image.putdata([((pixel >> 11) * 255 // 31, ((pixel >> 5) & 63) * 255 // 63,
                     (pixel & 31) * 255 // 31) for pixel, in struct.iter_unpack("<H", frame)])
-    if folder == OUT:
+    if folder == OUT and name in CASES:
         check_home(image, name)
     image.save(folder / "1x" / f"{name}-1x.png")
     image.resize((4 * WIDTH, 4 * HEIGHT), Image.Resampling.NEAREST).save(folder / "4x" / f"{name}-4x.png")
@@ -61,27 +65,38 @@ def save(frame, name, folder):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--screen", default="home", help="nazwa ekranu z SCREENS (domyślnie home) lub icons")
+    parser.add_argument("--screen", default="home", help="nazwa ekranu z SCREENS (domyślnie home) lub icons / all")
     screen = parser.parse_args().screen
     if os.name == "nt":
         mingw = Path.home() / ".platformio/packages/toolchain-gccmingw32/bin"
         os.environ["PATH"] = str(mingw) + os.pathsep + os.environ["PATH"]
     BUILD.mkdir(parents=True, exist_ok=True)
-    build(screen)
-    folder = OUT if screen == "home" else BUILD / screen
-    for scale in ("4x", "1x"):
-        (folder / scale).mkdir(parents=True, exist_ok=True)
-    if screen == "icons":
-        save((BUILD / "icons.rgb565").read_bytes(), "icons", folder)
-    else:
-        path = "home.rgb565" if screen == "home" else "screen.rgb565"
+    binary = build(screen)
+    screens = [screen]
+    if screen == "all":
+        screens = ["home", "hourly", "temperature", "precipitation", "clouds", "daily", "wind", "details"]
+    for name in screens:
+        render(binary, name)
+        folder = BUILD / name
+        if name == "home":
+            folder = OUT
+        for scale in ("4x", "1x"):
+            (folder / scale).mkdir(parents=True, exist_ok=True)
+        if name == "icons":
+            save((BUILD / "icons.rgb565").read_bytes(), "icons", folder)
+            continue
+        path = "home.rgb565" if name == "home" else "screen.rgb565"
         data = (BUILD / path).read_bytes()
         assert len(data) == len(CASES) * FRAME_SIZE
-        if screen == "home":
-            build(screen, debug=1)
-            start = CASES.index("standard-day") * FRAME_SIZE
-            assert data[start:start + FRAME_SIZE] == (BUILD / "debug.rgb565").read_bytes()
-            print("DEBUG_HOME = gui::update, RGB565 OK")
-        for index, name in enumerate(CASES):
-            save(data[index * FRAME_SIZE:(index + 1) * FRAME_SIZE], name, folder)
-    print("Zapisano podglądy:", folder)
+        for index, case in enumerate(CASES):
+            frame = data[index * FRAME_SIZE:(index + 1) * FRAME_SIZE]
+            save(frame, case, folder)
+            if name != "home" and case == "standard-day":
+                save(frame, name, OUT)
+        print("Zapisano podglądy:", folder)
+    if "home" in screens:
+        render(build("home", debug=1), "home")
+        start = CASES.index("standard-day") * FRAME_SIZE
+        data = (BUILD / "home.rgb565").read_bytes()
+        assert data[start:start + FRAME_SIZE] == (BUILD / "debug.rgb565").read_bytes()
+        print("DEBUG_HOME = gui::update, RGB565 OK")

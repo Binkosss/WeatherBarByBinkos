@@ -25,6 +25,7 @@ struct WeatherData
     uint8_t weatherCode;
     float windSpeed;
     uint16_t windDirection;
+    float pressureMsl;
     uint8_t precipitationProbability;
     HourlyForecast hourly[HOURLY_COUNT];
     DailyForecast daily[DAILY_COUNT];
@@ -95,6 +96,16 @@ bool readInteger(JsonVariantConst value, int32_t minimum, int32_t maximum, int32
     return number >= minimum && number <= maximum;
 }
 
+uint8_t readCloudCover(JsonArrayConst series, uint8_t index)
+{
+    int32_t percent;
+    if (series.size() != HOURLY_COUNT || !readInteger(series[index], 0, 100, percent))
+    {
+        return CLOUD_UNKNOWN;
+    }
+    return percent;
+}
+
 bool readForecast(JsonDocument &document, WeatherData &candidate)
 {
     JsonObjectConst current = document["current"];
@@ -128,18 +139,29 @@ bool readForecast(JsonDocument &document, WeatherData &candidate)
     candidate.weatherCode = number;
 
     if (!readInteger(current["wind_direction_10m"], 0, 360, number) ||
-        candidate.windSpeed < 0)
+        candidate.windSpeed < 0 || candidate.windSpeed > 1000)
     {
         return false;
     }
     candidate.windDirection = number;
+    if (!readNumber(current["pressure_msl"], candidate.pressureMsl) ||
+        candidate.pressureMsl < 100 || candidate.pressureMsl > 1200)
+    {
+        candidate.pressureMsl = 0;
+    }
 
     JsonArrayConst hourlyTime = hourly["time"].as<JsonArrayConst>();
     JsonArrayConst hourlyTemperature = hourly["temperature_2m"].as<JsonArrayConst>();
     JsonArrayConst hourlyCode = hourly["weather_code"].as<JsonArrayConst>();
     JsonArrayConst hourlyProbability = hourly["precipitation_probability"].as<JsonArrayConst>();
 
-    if (hourlyTime.size() != HOURLY_COUNT ||
+    JsonArrayConst daylight = hourly["is_day"].as<JsonArrayConst>();
+    JsonArrayConst wind = hourly["wind_speed_10m"].as<JsonArrayConst>();
+    JsonArrayConst high = hourly["cloud_cover_high"].as<JsonArrayConst>();
+    JsonArrayConst mid = hourly["cloud_cover_mid"].as<JsonArrayConst>();
+    JsonArrayConst low = hourly["cloud_cover_low"].as<JsonArrayConst>();
+
+    if (daylight.size() != HOURLY_COUNT || hourlyTime.size() != HOURLY_COUNT ||
         hourlyTemperature.size() != HOURLY_COUNT ||
         hourlyCode.size() != HOURLY_COUNT ||
         hourlyProbability.size() != HOURLY_COUNT)
@@ -153,9 +175,27 @@ bool readForecast(JsonDocument &document, WeatherData &candidate)
         {
             return false;
         }
-        candidate.hourly[index].time = number;
+        HourlyForecast &hour = candidate.hourly[index];
+        hour.time = number;
+        if (index > 0 && hour.time - candidate.hourly[index - 1].time != 3600)
+        {
+            return false;
+        }
+        if (!readInteger(daylight[index], 0, 1, number))
+        {
+            return false;
+        }
+        hour.isDay = number == 1;
+        if (wind.size() != HOURLY_COUNT || !readNumber(wind[index], hour.windSpeed) ||
+            hour.windSpeed < 0 || hour.windSpeed > 1000)
+        {
+            hour.windSpeed = -1;
+        }
+        hour.cloudHigh = readCloudCover(high, index);
+        hour.cloudMid = readCloudCover(mid, index);
+        hour.cloudLow = readCloudCover(low, index);
 
-        if (!readNumber(hourlyTemperature[index], candidate.hourly[index].temperature))
+        if (!readNumber(hourlyTemperature[index], hour.temperature) || fabsf(hour.temperature) > 150)
         {
             return false;
         }
@@ -164,13 +204,13 @@ bool readForecast(JsonDocument &document, WeatherData &candidate)
         {
             return false;
         }
-        candidate.hourly[index].weatherCode = number;
+        hour.weatherCode = number;
 
         if (!readInteger(hourlyProbability[index], 0, 100, number))
         {
             return false;
         }
-        candidate.hourly[index].precipitationProbability = number;
+        hour.precipitationProbability = number;
     }
     candidate.precipitationProbability = candidate.hourly[0].precipitationProbability;
 
@@ -197,7 +237,9 @@ bool readForecast(JsonDocument &document, WeatherData &candidate)
         candidate.daily[index].date = number;
 
         if (!readNumber(dailyMinimum[index], candidate.daily[index].minimumTemperature) ||
-            !readNumber(dailyMaximum[index], candidate.daily[index].maximumTemperature))
+            !readNumber(dailyMaximum[index], candidate.daily[index].maximumTemperature) ||
+            fabsf(candidate.daily[index].minimumTemperature) > 150 ||
+            fabsf(candidate.daily[index].maximumTemperature) > 150)
         {
             return false;
         }
@@ -296,8 +338,10 @@ bool fetchWeather(WeatherData &candidate)
     url += String(weatherConfig::LATITUDE, 5);
     url += "&longitude=";
     url += String(weatherConfig::LONGITUDE, 5);
-    url += "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m";
-    url += "&hourly=temperature_2m,weather_code,precipitation_probability&forecast_hours=24";
+    url += "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,pressure_msl";
+    url += "&hourly=temperature_2m,weather_code,precipitation_probability,is_day,wind_speed_10m";
+    url += ",cloud_cover_high,cloud_cover_mid,cloud_cover_low&forecast_hours=";
+    url += String(HOURLY_COUNT);
     url += "&daily=temperature_2m_min,temperature_2m_max,weather_code,sunrise,sunset&forecast_days=5";
     url += "&timezone=Europe%2FWarsaw&timeformat=unixtime";
 
@@ -473,6 +517,12 @@ bool fetchWeather(WeatherData &candidate)
     filter["current"]["weather_code"] = true;
     filter["current"]["wind_speed_10m"] = true;
     filter["current"]["wind_direction_10m"] = true;
+    filter["current"]["pressure_msl"] = true;
+    filter["hourly"]["is_day"] = true;
+    filter["hourly"]["wind_speed_10m"] = true;
+    filter["hourly"]["cloud_cover_high"] = true;
+    filter["hourly"]["cloud_cover_mid"] = true;
+    filter["hourly"]["cloud_cover_low"] = true;
     filter["hourly"]["time"] = true;
     filter["hourly"]["temperature_2m"] = true;
     filter["hourly"]["weather_code"] = true;
@@ -484,6 +534,12 @@ bool fetchWeather(WeatherData &candidate)
     filter["daily"]["sunrise"] = true;
     filter["daily"]["sunset"] = true;
 
+    // Klucze są odczytywane bez kopiowania z modyfikowalnego bufora odpowiedzi.
+    constexpr size_t metadata = JSON_OBJECT_SIZE(3) + JSON_OBJECT_SIZE(8) +
+        JSON_OBJECT_SIZE(9) + JSON_OBJECT_SIZE(6);
+    static_assert(metadata <= weatherConfig::JSON_FILTER_CAPACITY, "JSON filter too small");
+    static_assert(metadata + 9 * JSON_ARRAY_SIZE(HOURLY_COUNT) + 6 * JSON_ARRAY_SIZE(DAILY_COUNT)
+        <= weatherConfig::JSON_DOCUMENT_CAPACITY, "JSON document too small");
     DynamicJsonDocument document(weatherConfig::JSON_DOCUMENT_CAPACITY);
 #if DEBUG_PERFORMANCE
     const uint32_t parseStartedAt = millis();
@@ -639,6 +695,8 @@ bool getCurrent(CurrentWeather &weather)
     weather.humidity = lastWeather.humidity;
     weather.weatherCode = lastWeather.weatherCode;
     weather.windSpeed = lastWeather.windSpeed;
+    weather.windDirection = lastWeather.windDirection;
+    weather.pressureMsl = lastWeather.pressureMsl;
     weather.sunrise = lastWeather.daily[0].sunrise;
     weather.sunset = lastWeather.daily[0].sunset;
     return true;

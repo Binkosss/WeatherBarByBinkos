@@ -6,15 +6,22 @@
 
 namespace weatherManager
 {
-constexpr uint8_t HOURLY_COUNT = 24;
+// Bieżąca godzina i zapas na zmianę godziny między pobraniami.
+constexpr uint8_t HOURLY_COUNT = 26;
+constexpr uint8_t CLOUD_UNKNOWN = 255;
 constexpr uint8_t DAILY_COUNT = 5;
 
 struct HourlyForecast
 {
     time_t time;
     float temperature;
+    float windSpeed;
     uint8_t weatherCode;
     uint8_t precipitationProbability;
+    uint8_t cloudHigh;
+    uint8_t cloudMid;
+    uint8_t cloudLow;
+    bool isDay;
 };
 
 struct DailyForecast
@@ -36,6 +43,8 @@ struct CurrentWeather
     float windSpeed;
     time_t sunrise;
     time_t sunset;
+    uint16_t windDirection;
+    float pressureMsl;
 };
 
 void update(bool wifiConnected, bool timeSynchronized);

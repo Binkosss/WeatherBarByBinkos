@@ -32,6 +32,7 @@ const homeGraphics::Glyph &nextGlyph(const uint8_t *&cursor, const homeGraphics:
     case 0x17A: code = 126; break;
     case 0x15B: code = 127; break;
     case 0x107: code = 128; break;
+    case 0xF3: code = 129; break;
     }
     if (code < font.first || code > font.last)
     {

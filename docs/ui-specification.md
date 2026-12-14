@@ -1,6 +1,6 @@
 # WeatherBar — specyfikacja GUI i sterowania
 
-**Wersja:** 1.0 | **Status:** koncepcja do wdrożenia etapami  
+**Wersja** 1.1 · Osiem ekranów w firmware i symulatorze, do sprawdzenia na LCD
 
 ## 1. Cel i zasady projektu
 
@@ -69,7 +69,7 @@ START → POGODA
 Bezczynność 60 s → zapisany ekran domyślny
 ```
 
-Brak automatycznej rotacji ekranów. Urządzenie po uruchomieniu pokazuje zapisany ekran domyślny, także przed uzyskaniem danych sieciowych. Obecnie zaimplementowany jest tylko ekran Pogoda; kolejne nazwy w schemacie oznaczają planowane widoki.
+Brak automatycznej rotacji ekranów. Urządzenie po uruchomieniu pokazuje zapisany ekran domyślny, także przed uzyskaniem danych sieciowych. Wszystkie osiem widoków uczestniczy w nawigacji. [Galeria renderów z C++](../tools/gui-preview/README.md).
 
 ### 01 — Pogoda (widok początkowy)
 
@@ -135,16 +135,18 @@ Cztery zbliżone wielkością sekcje: wilgotność (%), ciśnienie (hPa), wschó
 
 Istniejąca integracja Open-Meteo dostarcza temperaturę, odczuwalną, wilgotność, kod WMO, wiatr aktualny, prawdopodobieństwo opadów, prognozę godzinową 24 h, dzienną 5 dni i wschód/zachód słońca. Nie zmieniać sprawdzonej obsługi HTTPS, NTP, retry ani parsowania poza koniecznym rozszerzeniem.
 
-Dane do dodania w odpowiednim etapie:
+Dodatkowe pola [Open-Meteo](https://open-meteo.com/en/docs) pobierane w tym samym żądaniu
 
 | Widok | Dodatkowe pola Open-Meteo |
 |---|---|
 | Zachmurzenie | `hourly=cloud_cover_low,cloud_cover_mid,cloud_cover_high` |
 | Wiatr | `hourly=wind_speed_10m` |
 | Szczegóły | `current=pressure_msl` |
-| Pogoda / ikony nocne (opcjonalnie) | `current=is_day`, opcjonalnie `hourly=is_day` |
+| Prognoza godzinowa | `hourly=is_day` |
 
-Pola dodawać do istniejącej listy parametrów API, nie zastępować dotychczas pobieranych danych. Zachować godzinowe znaczniki czasu, właściwą strefę Europe/Warsaw i zgodność indeksów wszystkich serii. Rozszerzenie JSON zweryfikować względem istniejącego limitu odpowiedzi i pamięci RAM. Nie pobierać dodatkowych danych dla funkcji jeszcze nieimplementowanych bez uzasadnienia.
+Pobieramy 26 kolejnych godzin. Wykresy korzystają z 24 pełnych godzin po bieżącej, a widok godzinowy z pierwszych sześciu. Dodatkowy rekord zabezpiecza zmianę godziny między aktualizacjami. Wszystkie serie są indeksowane według wspólnego czasu Unix. Etykiety używają lokalnej strefy Europe/Warsaw. Po wyczerpaniu prognozy puste miejsca pozostają bez wartości. Brak zachmurzenia w danych oznaczamy krzyżykiem, a 0% ciemnym polem. Nieobecny pomiar wiatru przerywa linię wykresu.
+
+Po 60 minutach bez aktualizacji Pogoda sygnalizuje nieaktualność tekstem, a pozostałe widoki cienką bursztynową linią przy dolnej krawędzi.
 
 - Start: Pogoda z placeholderami `--` dla nieznanych wartości. Nie wyświetlać 0°C lub 0% jako zastępnika braku danych.
 - Brak NTP: `--:--` do uzyskania wiarygodnego czasu.
@@ -165,12 +167,13 @@ Pola dodawać do istniejącej listy parametrów API, nie zastępować dotychczas
 
 ### Podział kodu i dodawanie ekranów
 
-Konfiguracja sprzętu, GUI, diagnostyki i pogody oraz certyfikat HTTPS znajdują się w `include/Configs/`. Dane Wi-Fi pozostają w lokalnym `include/secrets.h` zgodnie ze wzorem `include/secrets.example.h`.
+Konfiguracja sprzętu, GUI, diagnostyki i pogody oraz certyfikat HTTPS znajdują się w `include/Configs/`. Dane Wi-Fi pozostają w lokalnym `include/secrets.h` zgodnie ze wzorem `include/secrets.example.h`. Nazwa miejscowości i współrzędne są w `include/Configs/weather_config.h`.
 
 - `src/gui.cpp` zarządza aktywnym widokiem, gestami, popupami i czasem bezczynności. Kolejność wpisów w `SCREENS` wyznacza kolejność nawigacji. W EEPROM pozostaje bajt `ScreenId` z `include/gui.h` (Pogoda = 0, kolejne widoki od 1 do 7 w kolejności z sekcji 4). Przy odczycie i zapisie akceptowane są wyłącznie zarejestrowane identyfikatory. Błędny odczyt oznacza start od Pogody.
 - `src/gui_common.cpp` udostępnia paletę, rysowanie glifów, tekstu, ikon WMO i separatorów przez `include/gui_common.h`. Bufor jednego glifu jest wspólny dla widoków i popupów.
-- Każdy ekran ma własną przestrzeń nazw, nagłówek w `include/screens/` i plik w `src/screens/`. Wzorem jest `home.cpp`. Lokalnie przechowuje układ, bufory i stan ostatniego rysowania. Przy wejściu i po zamknięciu popupu GUI wywołuje kolejno `invalidate()` i `draw(wifiConnected, timeSynchronized)`. W zwykłej pętli tylko aktywny ekran dostaje `update(wifiConnected, timeSynchronized)` do częściowego odświeżenia.
-- Po ukończeniu ekranu dołącz jego nagłówek w `gui.cpp` i dopisz jeden wpis w `SCREENS` z trwałym ID, unikalną nazwą dla `--screen` oraz trzema funkcjami. Nazwa `icons` jest zarezerwowana dla diagnostyki.
+- Każdy ekran ma plik w `src/screens/`. `renderHome()` wywołuje dotychczasowe `home::invalidate()`, `home::draw()` i `home::update()`. Pozostałe widoki mają wspólne deklaracje w `include/screens/forecast.h`. Przy wejściu i po zamknięciu popupu otrzymują `full = true`. Zmiana godziny, rewizji lub stanu aktualności danych odświeża zawartość aktywnego widoku bez czyszczenia całego LCD.
+- `forecast.cpp` wybiera okno czasu i rysuje wspólną oś. `chart.cpp` renderuje po jednej kolumnie RGB565. Krzywe używają interpolacji Hermite’a z ograniczeniem nachyleń i wygładzaniem krawędzi.
+- Nowy ekran wymaga trwałego ID, nazwy dla `--screen` i funkcji rysującej w `SCREENS`. Nazwy `icons` i `all` są zarezerwowane przez symulator.
 - `weatherManager::getHourly(index)` i `getDaily(index)` zwracają wskaźnik tylko do odczytu na ostatnią poprawną prognozę lub `nullptr` przy braku danych bądź poza zakresem. Indeksy zaczynają się od zera, liczby rekordów określają `HOURLY_COUNT` i `DAILY_COUNT`. Po zmianie `revision()` odczytaj wartości ponownie.
 
 ## 8. Plan wdrożenia
@@ -198,11 +201,11 @@ W GUI-1 nawigować wyłącznie między faktycznie zaimplementowanymi ekranami. N
 ## 10. Zasoby graficzne etapu dopracowania
 
 - Ekran Pogoda używa statycznych ikon Meteocons SVG Static 0.1.0, wariant `flat` (MIT, Bas Milius). Źródłowe SVG i licencja znajdują się w `assets/meteocons-flat/`. Kolory zostały dostosowane do palety WeatherBar.
-- Ekran Pogoda ma jeden separator przy x=207. Zegar zajmuje lewą sekcję, ikona pole 48 × 48 px od (80, 14), a temperatura i odczuwalna są centrowane wokół x=167. Duże bitmapy RGB565 powstają z SVG po usunięciu pustych marginesów i wygładzeniu krawędzi na tle ekranu. Zachowano dotychczasowe bitmapy 24 × 24 px.
+- Ekran Pogoda ma jeden separator przy x=207. Zegar zajmuje lewą sekcję, ikona pole 48 × 48 px od (80, 14), a temperatura i odczuwalna są centrowane wokół x=167. Duże bitmapy RGB565 powstają z SVG po usunięciu pustych marginesów i wygładzeniu krawędzi na tle ekranu. Prognoza godzinowa i dzienna korzystają z osobnych konturowych ikon 24 × 24 px generowanych z prostych kształtów SVG.
 - `drawWeatherIcon()` przyjmuje kod WMO, wariant dnia/nocy i rozmiar. Dla bieżącej pogody wariant wynika z czasu lokalnego oraz wschodu i zachodu słońca. Przy przyszłej prognozie godzinowej należy przekazać wariant obliczony dla czasu prognozowanej godziny, nie dla chwili bieżącej.
 - Mapowanie obejmuje wszystkie 29 kodów z aktualnej tabeli Open-Meteo: 0–3, 45, 48, 51, 53, 55–57, 61, 63, 65–67, 71, 73, 75, 77, 80–82, 85–86, 95–97, 99. Nieznany kod ma oddzielną ikonę. Bliskie warunki mogą współdzielić obraz, np. 57 i 66 oraz 80 i 81.
 - `DEBUG_ICONS=1` pokazuje kolejno 35 unikalnych wariantów ikon, każdy równocześnie w obu rozmiarach, z polską nazwą i kodami WMO. Zachowane są automatyczne przełączanie co 3 s, krótki dotyk do przejścia dalej oraz przytrzymanie do pauzy. W tym trybie nie ma zapytań pogodowych.
-- Ekran Pogoda używa Roboto o dobranych szerokościach i grubościach. Zegar i temperatura mają cyfry wysokości 19 px (krój 27 px), a małe napisy korzystają z kroju 13 px. Godziny wschodu i zachodu oraz wyjątkowo długie wartości odczuwalne mają węższy krój 12 px. Źródło i licencja SIL OFL 1.1 znajdują się w `assets/fonts/`.
+- Ekran Pogoda używa Roboto o dobranych szerokościach i grubościach. Zegar i temperatura mają cyfry wysokości 19 px (krój 27 px), a małe napisy korzystają z kroju 13 px. Godziny wschodu i zachodu oraz wyjątkowo długie wartości odczuwalne mają węższy krój 12 px. Źródło i licencja SIL OFL 1.1 znajdują się w `assets/fonts/`. Podpisy prognozy używają kroju 11 px, a większe wartości wiatru i szczegółów 19 px.
 - Generator zapisuje w `include/home_graphics.h` maski liter, cyfr, małych symboli i narożników komunikatów. Każdy piksel ma 16 poziomów krycia. Firmware miesza kolory z tłem RGB565 w buforze 768 B używanym ponownie dla każdego znaku. Przy zmianie minuty zegar nadal odświeża tylko zmienione komórki.
 - `DEBUG_HOME=1` w `include/Configs/debug_config.h` pokazuje stałą próbkę bez połączenia z siecią. Domyślnie obie flagi diagnostyczne są wyłączone. Należy włączyć najwyżej jedną z nich. [Podgląd z kodu C++](../tools/gui-preview/README.md) działa lokalnie bez Pico.
 - `tools/generate_weather_graphics.py` odtwarza zasoby z lokalnych źródeł; do wykonania wymaga pakietów Pythona Pillow 13+ i resvg-py. `--preview` tworzy [podgląd reprezentatywnych ikon](weather-icons-preview.png) w docelowych rozmiarach.

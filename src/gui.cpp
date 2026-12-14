@@ -4,6 +4,8 @@
 #include "gui.h"
 #include "gui_common.h"
 #include "screens/home.h"
+#include "screens/forecast.h"
+#include "weather_manager.h"
 #include "Configs/ui_config.h"
 
 namespace gui
@@ -14,13 +16,20 @@ struct Screen
 {
     ScreenId id;
     const char *name;
-    void (*invalidate)();
-    void (*draw)(bool, bool);
-    void (*update)(bool, bool);
+    void (*render)(bool full);
 };
 
+void renderHome(bool full);
+
 constexpr Screen SCREENS[] = {
-    {ScreenId::Home, "home", home::invalidate, home::draw, home::update}
+    {ScreenId::Home, "home", renderHome},
+    {ScreenId::Hourly, "hourly", forecast::hourly},
+    {ScreenId::Temperature, "temperature", forecast::temperature},
+    {ScreenId::Precipitation, "precipitation", forecast::precipitation},
+    {ScreenId::Clouds, "clouds", forecast::clouds},
+    {ScreenId::Daily, "daily", forecast::daily},
+    {ScreenId::Wind, "wind", forecast::wind},
+    {ScreenId::Details, "details", forecast::details}
 };
 constexpr uint8_t SCREEN_COUNT = sizeof(SCREENS) / sizeof(SCREENS[0]);
 
@@ -54,11 +63,61 @@ uint8_t screenIndex(ScreenId id)
     return SCREEN_COUNT;
 }
 
-void drawActive()
+void renderHome(bool full)
+{
+    if (full)
+    {
+        home::invalidate();
+        home::draw(connected, synchronizedTime);
+    }
+    else
+    {
+        home::update(connected, synchronizedTime);
+    }
+}
+
+void drawActive(bool full = true)
 {
     const Screen &active = SCREENS[currentIndex];
-    active.invalidate();
-    active.draw(connected, synchronizedTime);
+    if (active.id == ScreenId::Home)
+    {
+        active.render(full);
+        return;
+    }
+
+    // Widoki prognozy mają wspólny cykl odświeżania. Cache dotyczy tylko aktywnego.
+    static uint32_t lastRevision = 0;
+    static time_t lastHour = 0;
+    static bool lastStale = false;
+    const uint32_t revision = weatherManager::revision();
+    const bool stale = weatherManager::isStale();
+    time_t hour = 0;
+    if (synchronizedTime)
+    {
+        hour = time(nullptr) / 3600;
+    }
+    if (!full && lastRevision == revision && lastHour == hour && lastStale == stale)
+    {
+        return;
+    }
+    if (full)
+    {
+        screen->fillScreen(uiPalette::BACKGROUND);
+    }
+    forecast::setHour(hour);
+    active.render(full);
+    if (stale || lastStale)
+    {
+        uint16_t color = uiPalette::BACKGROUND;
+        if (stale)
+        {
+            color = uiPalette::WARM;
+        }
+        screen->drawFastHLine(4, 74, 276, color);
+    }
+    lastStale = stale;
+    lastHour = hour;
+    lastRevision = revision;
 }
 
 void drawPopupFrame()
@@ -161,11 +220,12 @@ void begin(Arduino_GFX &display)
     drawIconTestScreen();
 #else
 #if DEBUG_HOME
-    currentIndex = screenIndex(ScreenId::Home);
+    defaultIndex = screenIndex(ScreenId::Home);
+    currentIndex = defaultIndex;
 #endif
     drawActive();
 #if DEBUG_GUI && !DEBUG_HOME
-    Serial.println("[GUI] Home ready");
+    Serial.println(SCREENS[currentIndex].name);
 #endif
 #endif
 }
@@ -266,6 +326,7 @@ bool handleGesture(buttonManager::Gesture gesture)
     lastInteractionAt = millis();
     if (gesture == buttonManager::Gesture::SingleTap)
     {
+#if !DEBUG_HOME
         const uint8_t nextIndex = (currentIndex + 1) % SCREEN_COUNT;
         if (nextIndex != currentIndex)
         {
@@ -273,6 +334,7 @@ bool handleGesture(buttonManager::Gesture gesture)
             defaultMessageVisible = false;
             drawActive();
         }
+#endif
     }
     else if (gesture == buttonManager::Gesture::BrightnessHold)
     {
@@ -335,7 +397,7 @@ bool update(bool wifiConnected, bool timeSynchronized)
         drawActive();
     }
 
-    SCREENS[currentIndex].update(wifiConnected, timeSynchronized);
+    drawActive(false);
     return false;
 }
 

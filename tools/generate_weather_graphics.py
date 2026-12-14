@@ -68,36 +68,96 @@ COLORS = {
 }
 
 
+def forecast_icon(name):
+    """Kontury i symbole opadów dopasowane do siatki 24 × 24."""
+    sky = "#C7D2E6"
+    ice = "#90D5F9"
+    gold = "#F5D98B"
+    cloud = ('<path d="M6 17.5a4.5 4.5 0 1 1 .6-9a6 6 0 0 1 11.6 1'
+             'a4 4 0 1 1 .4 8Z" fill="#192435"/>')
+    moon = '<path d="M11 3a9 9 0 1 0 10 11A9 9 0 0 1 11 3Z" fill="#152233"/>'
+    sun = (f'<g stroke="{gold}"><circle cx="12" cy="12" r="5.6" fill="{gold}"/>'
+           '<path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4"/></g>')
+    flake = (f'<g stroke="{ice}">' + ''.join(
+        f'<path transform="rotate({angle} 12 12)" d="M12 2v10M9 4l3 2 3-2"/>'
+        for angle in range(0, 360, 60)) + '</g>')
+    if name == "not-available":
+        drawing = '<path d="M5 12h5m4 0h5"/>'
+    elif name.startswith("clear-"):
+        drawing = sun if name.endswith("day") else moon
+    elif name in ("snow", "snowflake"):
+        drawing = flake
+    elif name == "overcast":
+        drawing = f'<g transform="translate(0 1)">{cloud}</g>'
+    else:
+        drawing = ""
+        night = "night" in name
+        mixed = night or "day" in name
+        mild = name.startswith("mostly-")
+        heavy = name.startswith("extreme")
+        showers = name.endswith(("rain", "snow"))
+        if mixed:
+            scale = .8 if mild else .66
+            offset = 5 if mild else 8
+            drawing = f'<g transform="translate({offset} 0) scale({scale})">{moon if night else sun}</g>'
+        if mixed and not showers:
+            scale = .64 if mild else .83
+            drawing += f'<g transform="translate(0 {10 if mild else 6}) scale({scale})">{cloud}</g>'
+        else:
+            shade = "#83B8F4" if heavy else sky
+            if mixed:
+                drawing += f'<g transform="translate(0 1) scale(.86)" stroke="{shade}">{cloud}</g>'
+            else:
+                drawing += f'<g transform="translate(0 -2)" stroke="{shade}">{cloud}</g>'
+            if "fog" in name:
+                drawing += '<path d="M3 19h13m-9 3h14"/>'
+            elif "thunder" in name:
+                drawing += f'<path d="M12 12l-3 6h4l-2 5 6-7h-5l3-4Z" fill="{gold}" stroke="{gold}" stroke-width="1"/>'
+                if name.endswith("hail"):
+                    drawing += '<path d="M5 19v.5m14 0v.5"/>'
+            else:
+                count = 2 if name in ("rain", "drizzle", "sleet") else 3
+                if heavy:
+                    count = 4
+                for index in range(count):
+                    x = 12 + (index - (count - 1) / 2) * 5
+                    if name.endswith("snow") or ("sleet" in name and index % 2):
+                        drawing += f'<path d="M{x} 18v4m-1.7-3 3.4 2m-3.4 0 3.4-2" stroke="{ice}" stroke-width="1.25"/>'
+                    elif "drizzle" in name:
+                        drawing += f'<circle cx="{x}" cy="{19 + index % 2 * 2}" r=".5" stroke="{ice}"/>'
+                    else:
+                        drawing += f'<path d="M{x+1} 18.5l-2 3.5" stroke="{ice}"/>'
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" '
+           f'fill="none" stroke="{sky}" stroke-width="1.7" stroke-linecap="round" '
+           f'stroke-linejoin="round"><rect width="24" height="24" fill="#080B10" stroke="none"/>{drawing}</svg>')
+    return Image.open(io.BytesIO(resvg_py.svg_to_bytes(svg_string=svg))).convert("RGB")
+
+
 def icon_image(name, size):
+    if size == 24:
+        return forecast_icon(name)
     svg = (SOURCE / (name + ".svg")).read_text(encoding="utf-8")
     for old, new in COLORS.items():
         svg = svg.replace(old, new)
-    if size == SIZES[0]:
-        # Odsłonięcie tarczy nad chmurą w wariantach częściowego zachmurzenia.
-        if name.startswith("partly-cloudy-"):
-            svg = svg.replace('<g id="Sun">', '<g id="Sun" transform="translate(39 37) scale(1.35) translate(-39 -51)">')
-            svg = svg.replace('<g id="Moon">', '<g id="Moon" transform="translate(37 34) scale(1.3) translate(-37 -47)">')
-        # Pomiar w układzie SVG, rasteryzacja bezpośrednio do siatki LCD.
-        source = resvg_py.svg_to_bytes(svg_string=svg, width=128, height=128)
-        left, top, right, bottom = Image.open(io.BytesIO(source)).getbbox()
-        side = max(right - left, bottom - top)
-        x = (left + right - side) / 2
-        y = (top + bottom - side) / 2
-        svg = svg.replace('viewBox="0 0 128 128"', f'viewBox="{x} {y} {side} {side}"')
-        png = resvg_py.svg_to_bytes(svg_string=svg, width=size, height=size)
-        image = Image.open(io.BytesIO(png)).convert("RGBA")
-        assert any(0 < a < 255 for a in image.getchannel("A").get_flattened_data()), name
-        background = Image.new("RGB", image.size, BACKGROUND)
-        background.paste(image, mask=image.getchannel("A"))
-        if name == "partly-cloudy-day":
-            return background.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
-        return background
-
-    png = resvg_py.svg_to_bytes(svg_string=svg, width=size * 4, height=size * 4)
+    # Odsłonięcie tarczy nad chmurą w wariantach częściowego zachmurzenia.
+    if name.startswith("partly-cloudy-"):
+        svg = svg.replace('<g id="Sun">', '<g id="Sun" transform="translate(39 37) scale(1.35) translate(-39 -51)">')
+        svg = svg.replace('<g id="Moon">', '<g id="Moon" transform="translate(37 34) scale(1.3) translate(-37 -47)">')
+    # Pomiar w układzie SVG, rasteryzacja bezpośrednio do siatki LCD.
+    source = resvg_py.svg_to_bytes(svg_string=svg, width=128, height=128)
+    left, top, right, bottom = Image.open(io.BytesIO(source)).getbbox()
+    side = max(right - left, bottom - top)
+    x = (left + right - side) / 2
+    y = (top + bottom - side) / 2
+    svg = svg.replace('viewBox="0 0 128 128"', f'viewBox="{x} {y} {side} {side}"')
+    png = resvg_py.svg_to_bytes(svg_string=svg, width=size, height=size)
     image = Image.open(io.BytesIO(png)).convert("RGBA")
-    image = image.resize((size, size), Image.Resampling.LANCZOS)
-    background = Image.new("RGBA", image.size, BACKGROUND + (255,))
-    return Image.alpha_composite(background, image).convert("RGB")
+    assert any(0 < a < 255 for a in image.getchannel("A").get_flattened_data()), name
+    background = Image.new("RGB", image.size, BACKGROUND)
+    background.paste(image, mask=image.getchannel("A"))
+    if name == "partly-cloudy-day":
+        return background.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    return background
 
 
 def rgb565(pixel):
@@ -173,6 +233,13 @@ def generate_icons():
 
 # Krzywe symboli mają wymiary pól LCD. Rasteryzator oblicza pokrycie krawędzi.
 SYMBOLS = {
+    "THERMOMETER": (12, 19, '<path d="M3.6 10V3.5a2.4 2.4 0 0 1 4.8 0V10a4.5 4.5 0 1 1-4.8 0Z M6 6v8"/><circle cx="6" cy="14" r="1.3"/>'),
+    "RAIN": (14, 18, '<path d="M7 1C6 3.2 1.4 8.6 1.4 11.6a5.6 5.6 0 1 0 11.2 0C12.6 8.6 8 3.2 7 1Z"/>'),
+    "CLOUD": (20, 14, '<path d="M5 12.5a4 4 0 1 1 0-8A5.5 5.5 0 0 1 15.5 6a3.3 3.3 0 1 1 0 6.5Z"/>'),
+    "BAROMETER": (18, 18, '<circle cx="9" cy="9" r="7.8"/><path d="M4 8a5.2 5.2 0 0 1 10 0M9 10l3-4"/><circle cx="9" cy="10" r="1.2"/>'),
+    "SUNRISE": (20, 18, '<path d="M1 15.5h18M4.5 15a5.5 5.5 0 1 1 11 0M10 6V1m-2.5 2.5L10 1l2.5 2.5M2 7l2 2m12 0 2-2M1 12h1m15 0h2"/>'),
+    "SUNSET": (20, 18, '<path d="M1 15.5h18M4.5 15a5.5 5.5 0 1 1 11 0M10 1v5M7.5 3.5 10 6l2.5-2.5M2 7l2 2m12 0 2-2M1 12h1m15 0h2"/>'),
+    "BREEZE": (20, 16, '<path d="M2 5.5h9a2.5 2.5 0 1 0-2.4-3.1M1 8.5h15a2.6 2.6 0 1 0-2.4-3.6M4 11.5h7a2 2 0 1 1-1.9 2.7"/>'),
     "POPUP_LEFT": (5, 22, '<path d="M5 .5H4.5a4 4 0 0 0-4 4v13a4 4 0 0 0 4 4H5"/>'),
     "POPUP_RIGHT": (5, 22, '<path d="M0 .5H.5a4 4 0 0 1 4 4v13a4 4 0 0 1-4 4H0"/>'),
     "PIN": (9, 11, '<path d="M4.5 10.3C3 8.6.9 6.4.9 4.3a3.6 3.6 0 1 1 7.2 0c0 2.1-2.1 4.3-3.6 6Z"/>'
@@ -198,7 +265,13 @@ def glyph_mask(font, character, family):
         return symbol_mask(7, 10, '<path d="M3.5 .55v8.9M1.6 6.4l4-3.1"/>'), -10
 
     width = round(font.getlength(character))
-    if family == "LARGE":
+    if family == "CAPTION":
+        width = max(width, 2)
+        if character.isdigit():
+            width = 6
+    elif family == "VALUE":
+        width = {"-": 7, ".": 5, ":": 5}.get(character, 10)
+    elif family == "LARGE":
         width = {"-": 8, ".": 7, ":": 8}.get(character, 14)
     elif family == "TIMES":
         width = {"-": 4, ".": 2, "/": 4, ":": 2}.get(character, 6)
@@ -212,7 +285,7 @@ def glyph_mask(font, character, family):
     image = Image.frombytes("L", mask.size, bytes(mask))
     left, _, right, _ = image.getbbox()
     x = (width - right + left) // 2 - left
-    if character == "." and family != "LARGE":
+    if character == "." and family in ("SMALL", "TIMES"):
         x = 0
     if character == "1":
         x = 1 if family == "LARGE" else 0
@@ -255,7 +328,9 @@ def generate_home_graphics():
     for family, chars, size, weight, stretch in (
             ("SMALL", letters, 13, 440, 93),
             ("TIMES", numbers, 12, 440, 82),
-            ("LARGE", numbers, 27, 445, 88)):
+            ("LARGE", numbers, 27, 445, 88),
+            ("CAPTION", letters + "ó", 11, 475, 88),
+            ("VALUE", numbers, 19, 475, 90)):
         font = ImageFont.truetype(font_path, size)
         font.set_variation_by_axes([weight, stretch])
         lines.append(f"constexpr Glyph {family}_GLYPHS[] = {{")
