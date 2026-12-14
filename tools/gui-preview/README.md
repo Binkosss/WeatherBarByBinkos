@@ -27,6 +27,6 @@ Sprawdzane są start, pobieranie, dzień, niedzielna data z temperaturą odczuwa
 
 Podgląd na komputerze pokazuje przykładową pogodę dla Gdyni. Nie odczytuje lokalnego pliku `include/secrets.h`.
 
-W `include/Configs/debug_config.h` można ustawić `DEBUG_HOME` na 1 przy `DEBUG_ICONS` równym 0. Po inicjalizacji LCD pojawia się sobota 12 grudnia 2026, 13:32. Powrót do zwykłej pracy wymaga kompilacji z `DEBUG_HOME=0`.
+W `include/configs/debug_config.h` można ustawić `DEBUG_HOME` na 1 przy `DEBUG_ICONS` równym 0. Po inicjalizacji LCD pojawia się sobota 12 grudnia 2026, 13:32. Powrót do zwykłej pracy wymaga kompilacji z `DEBUG_HOME=0`.
 
 Pełny bufor 43 168 B jest alokowany tylko na komputerze. Odpada przesyłanie obrazu przez USB i wgrywanie firmware przy każdej zmianie. Test obejmuje skład pikseli przed sterownikiem ST7789. Kolory panelu, migotanie i czytelność z dystansu wymagają obserwacji fizycznego LCD.

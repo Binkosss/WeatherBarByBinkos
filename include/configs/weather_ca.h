@@ -1,6 +1,6 @@
 ﻿#pragma once
 
-// Zaufany certyfikat główny Let's Encrypt ISRG Root X1.
+// Let's Encrypt trust anchor (ISRG Root X1).
 static const char WEATHER_CA[] = R"CERT(-----BEGIN CERTIFICATE-----
 MIIFazCCA1OgAwIBAgIRAIIQz7DSQONZRGPgu2OCiwAwDQYJKoZIhvcNAQELBQAwTzELMAkGA1UE
 BhMCVVMxKTAnBgNVBAoTIEludGVybmV0IFNlY3VyaXR5IFJlc2VhcmNoIEdyb3VwMRUwEwYDVQQD

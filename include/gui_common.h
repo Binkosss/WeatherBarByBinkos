@@ -2,7 +2,7 @@
 
 #include <Arduino_GFX_Library.h>
 #include "home_graphics.h"
-#include "Configs/debug_config.h"
+#include "configs/debug_config.h"
 #if DEBUG_ICONS
 #include "weather_icons.h"
 #endif

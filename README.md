@@ -41,7 +41,7 @@ Projekt wykorzystuje wyświetlacz SPI ze sterownikiem ST7789P3 oraz chwilowy prz
 | Podświetlenie LCD (PWM) | GP22 |
 | Wyjście przycisku | GP4 |
 
-Wyświetlacz nie wymaga połączenia MISO. Domyślnie stan niski włącza podświetlenie, a stan wysoki oznacza dotknięcie przycisku. Oba ustawienia można zmienić w [hardware_config.h](include/Configs/hardware_config.h).
+Wyświetlacz nie wymaga połączenia MISO. Domyślnie stan niski włącza podświetlenie, a stan wysoki oznacza dotknięcie przycisku. Oba ustawienia można zmienić w [hardware_config.h](include/configs/hardware_config.h).
 
 ## Pierwsze uruchomienie
 

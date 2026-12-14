@@ -169,7 +169,7 @@ Po 60 minutach bez aktualizacji Pogoda sygnalizuje nieaktualność tekstem, a po
 
 ### Podział kodu i dodawanie ekranów
 
-Konfiguracja sprzętu, GUI, diagnostyki i pogody oraz certyfikat HTTPS znajdują się w `include/Configs/`. Dane Wi-Fi, nazwę miejscowości i współrzędne wpisz do lokalnego `include/secrets.h` według wzoru `include/secrets.example.h`.
+Konfiguracja sprzętu, GUI, diagnostyki i pogody oraz certyfikat HTTPS znajdują się w `include/configs/`. Dane Wi-Fi, nazwę miejscowości i współrzędne wpisz do lokalnego `include/secrets.h` według wzoru `include/secrets.example.h`.
 
 - `src/gui.cpp` zarządza aktywnym widokiem, gestami, popupami i czasem bezczynności. Kolejność wpisów w `SCREENS` wyznacza kolejność nawigacji. W EEPROM pozostaje bajt `ScreenId` z `include/gui.h` (Pogoda = 0, kolejne widoki od 1 do 7 w kolejności z sekcji 4). Przy odczycie i zapisie akceptowane są wyłącznie zarejestrowane identyfikatory. Błędny odczyt oznacza start od Pogody.
 - `src/gui_common.cpp` udostępnia paletę, rysowanie glifów, tekstu, ikon WMO i separatorów przez `include/gui_common.h`. Bufor jednego glifu jest wspólny dla widoków i popupów.
@@ -209,5 +209,5 @@ W GUI-1 nawigować wyłącznie między faktycznie zaimplementowanymi ekranami. N
 - `DEBUG_ICONS=1` pokazuje kolejno 35 unikalnych wariantów ikon, każdy równocześnie w obu rozmiarach, z polską nazwą i kodami WMO. Zachowane są automatyczne przełączanie co 3 s, krótki dotyk do przejścia dalej oraz przytrzymanie do pauzy. W tym trybie nie ma zapytań pogodowych.
 - Ekran Pogoda używa Roboto o dobranych szerokościach i grubościach. Zegar i temperatura mają cyfry wysokości 19 px (krój 27 px), a małe napisy korzystają z kroju 13 px. Godziny wschodu i zachodu oraz wyjątkowo długie wartości odczuwalne mają węższy krój 12 px. Źródło i licencja SIL OFL 1.1 znajdują się w `assets/fonts/`. Podpisy prognozy używają kroju 11 px, a większe wartości wiatru i szczegółów 19 px.
 - Generator zapisuje w `include/home_graphics.h` maski liter, cyfr, małych symboli i narożników komunikatów. Każdy piksel ma 16 poziomów krycia. Firmware miesza kolory z tłem RGB565 w buforze 768 B używanym ponownie dla każdego znaku. Przy zmianie minuty zegar nadal odświeża tylko zmienione komórki.
-- `DEBUG_HOME=1` w `include/Configs/debug_config.h` pokazuje stałą próbkę bez połączenia z siecią. Domyślnie obie flagi diagnostyczne są wyłączone. Należy włączyć najwyżej jedną z nich. [Podgląd z kodu C++](../tools/gui-preview/README.md) działa lokalnie bez Pico.
+- `DEBUG_HOME=1` w `include/configs/debug_config.h` pokazuje stałą próbkę bez połączenia z siecią. Domyślnie obie flagi diagnostyczne są wyłączone. Należy włączyć najwyżej jedną z nich. [Podgląd z kodu C++](../tools/gui-preview/README.md) działa lokalnie bez Pico.
 - `tools/generate_weather_graphics.py` odtwarza zasoby z lokalnych źródeł; do wykonania wymaga pakietów Pythona Pillow 13+ i resvg-py. `--preview` tworzy [podgląd reprezentatywnych ikon](weather-icons-preview.png) w docelowych rozmiarach.

@@ -6,7 +6,7 @@
 #include "screens/home.h"
 #include "screens/forecast.h"
 #include "weather_manager.h"
-#include "Configs/ui_config.h"
+#include "configs/ui_config.h"
 
 namespace gui
 {
@@ -85,7 +85,7 @@ void drawActive(bool full = true)
         return;
     }
 
-    // Widoki prognozy mają wspólny cykl odświeżania. Cache dotyczy tylko aktywnego.
+    // Forecast screens share a refresh cycle. Only the active screen is cached.
     static uint32_t lastRevision = 0;
     static time_t lastHour = 0;
     static bool lastStale = false;

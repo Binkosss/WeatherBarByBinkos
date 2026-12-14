@@ -41,7 +41,7 @@ void setHour(time_t hour)
         {
             break;
         }
-        // Południe pozostaje w tym samym dniu także przy zmianie czasu.
+        // Use noon to stay on the same local date across daylight saving changes.
         const time_t noon = record->date + 12 * 3600;
         tm date;
         localtime_r(&noon, &date);

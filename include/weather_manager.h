@@ -6,7 +6,7 @@
 
 namespace weatherManager
 {
-// Bieżąca godzina i zapas na zmianę godziny między pobraniami.
+// Allow for an hour rollover between forecast updates.
 constexpr uint8_t HOURLY_COUNT = 26;
 constexpr uint8_t CLOUD_UNKNOWN = 255;
 constexpr uint8_t DAILY_COUNT = 5;
@@ -49,7 +49,7 @@ struct CurrentWeather
 
 void update(bool wifiConnected, bool timeSynchronized);
 bool getCurrent(CurrentWeather &weather);
-// Po aktualizacji prognozy zawartość wskazanego rekordu może się zmienić.
+// A forecast update can change the record at this address.
 const HourlyForecast *getHourly(size_t index);
 const DailyForecast *getDaily(size_t index);
 bool isStale();

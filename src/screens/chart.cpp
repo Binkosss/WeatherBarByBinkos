@@ -14,7 +14,7 @@ constexpr int BOTTOM = 56;
 constexpr int HEIGHT = BOTTOM - TOP;
 constexpr int GRID = HEIGHT / 4;
 
-// Nachylenie zanika na ekstremach. Krzywa nie wychodzi poza sąsiednie pomiary.
+// Zero slopes at extrema keep the curve within adjacent sample values.
 float tangent(const float *values, int i)
 {
     if (i == 0 || i == HOURS - 1 || !isfinite(values[i - 1]) || !isfinite(values[i + 1]))
@@ -91,7 +91,7 @@ void drawChart(Chart chart, const float *values, float minimum, float maximum)
         drawLabel(105 - labelWidth(label, CAPTION), TOP + i * GRID + 4, label, SECONDARY, CAPTION);
     }
 
-    // Jeden pionowy pasek RGB565 zamiast bufora całego wykresu.
+    // Buffer one RGB565 column to limit RAM use.
     uint16_t strip[HEIGHT + 5];
     const int width = STEP * HOURS;
     float previous = NAN;
@@ -113,7 +113,7 @@ void drawChart(Chart chart, const float *values, float minimum, float maximum)
             }
         }
         const float line = (maximum - value) * HEIGHT / (maximum - minimum);
-        // Przy stromym odcinku zwiększamy pokrycie w pionie, by linia nie miała przerw.
+        // Increase vertical coverage on steep segments to prevent gaps.
         float radius = 1.0f;
         if (!bars && isfinite(previous) && isfinite(line))
         {

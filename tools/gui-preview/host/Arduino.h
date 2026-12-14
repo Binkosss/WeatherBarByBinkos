@@ -27,7 +27,7 @@ inline uint32_t millis()
     return previewMillis;
 }
 
-// Czas testu nie zależy od godziny uruchomienia programu.
+// Keep test time independent of the host clock.
 extern time_t previewTime;
 #define time(destination) previewTime
 

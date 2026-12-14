@@ -4,8 +4,8 @@
 
 #include "screens/home.h"
 #include "gui_common.h"
-#include "Configs/debug_config.h"
-#include "Configs/weather_config.h"
+#include "configs/debug_config.h"
+#include "configs/weather_config.h"
 #include "weather_manager.h"
 
 namespace gui
@@ -114,7 +114,7 @@ void drawClock(bool timeSynchronized)
 
 void formatReading(char *text, size_t capacity, float value)
 {
-    // Po zaokrągleniu liczba może zyskać dodatkową cyfrę.
+    // Rounding can add a digit.
     const int length = snprintf(text, capacity, "%.1f", value);
     if (!isfinite(value) || length < 0 || static_cast<size_t>(length) >= capacity)
     {
@@ -218,7 +218,7 @@ void drawRight(bool wifiConnected, bool hasWeather, bool stale,
 
 void invalidate()
 {
-    // Po zmianie widoku zawartość LCD nie odpowiada już pamięci wyrenderowanych znaków.
+    // Switching screens invalidates the cached glyphs on the LCD.
     memset(displayedClock, 0, sizeof(displayedClock));
     displayedDate[0] = '\0';
 }

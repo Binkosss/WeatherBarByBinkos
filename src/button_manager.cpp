@@ -1,9 +1,9 @@
 #include <Arduino.h>
 
 #include "button_manager.h"
-#include "Configs/debug_config.h"
-#include "Configs/hardware_config.h"
-#include "Configs/ui_config.h"
+#include "configs/debug_config.h"
+#include "configs/hardware_config.h"
+#include "configs/ui_config.h"
 
 namespace buttonManager
 {
@@ -81,7 +81,7 @@ Gesture update()
         stablePressed = rawPressed;
         if (stablePressed)
         {
-            // Czas mierzymy od pierwszej zaobserwowanej zmiany, przed debounce.
+            // Measure from the first observed edge, before debouncing.
             pressedAt = rawChangedAt;
             defaultHoldHandled = false;
 #if DEBUG_BUTTON

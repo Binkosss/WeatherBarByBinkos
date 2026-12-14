@@ -9,7 +9,7 @@
 
 namespace weatherConfig
 {
-// Podglądy publikowane w repozytorium zawsze używają przykładowej lokalizacji.
+// Published previews always use the sample location.
 #ifdef WEATHER_LOCATION_NAME
 constexpr char LOCATION_NAME[] = WEATHER_LOCATION_NAME;
 constexpr float LATITUDE = WEATHER_LATITUDE;

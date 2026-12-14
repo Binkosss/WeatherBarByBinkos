@@ -7,7 +7,7 @@ Arduino_GFX *screen = nullptr;
 
 namespace
 {
-// Ten sam bufor wystarcza dla każdej cyfry, litery i małej ikony.
+// One buffer fits any digit, letter or small icon.
 uint16_t glyphPixels[16 * 24];
 
 uint16_t readCharacter(const uint8_t *&cursor)
@@ -23,7 +23,7 @@ uint16_t readCharacter(const uint8_t *&cursor)
 const homeGraphics::Glyph &nextGlyph(const uint8_t *&cursor, const homeGraphics::Font &font)
 {
     uint16_t code = readCharacter(cursor);
-    // Po literze „z” generator umieszcza symbol stopnia i używane polskie znaki.
+    // The generator places the degree sign and Polish letters after 'z'.
     switch (code)
     {
     case 0xB0: code = 123; break;
@@ -72,7 +72,7 @@ void drawGlyph(int16_t x, int16_t baseline, const homeGraphics::Glyph &glyph, ui
     const int count = glyph.width * glyph.height;
     for (int index = 0; index < count; index++)
     {
-        // Pierwszy piksel pary zajmuje starsze cztery bity.
+        // The first pixel occupies the high nibble.
         const uint8_t packed = mask[index / 2];
         uint8_t coverage = packed >> 4;
         if (index % 2 != 0)
@@ -129,7 +129,7 @@ void drawText(Arduino_GFX &display, int16_t x, int16_t y, const char *text,
         }
         else
         {
-            // Wbudowany font nie zawiera polskich liter, więc dorysowujemy znaki diakrytyczne.
+            // Draw the Polish diacritics missing from the built-in font.
             switch (code)
             {
             case 0x104: glyph = 'A'; accent = 'o'; break;

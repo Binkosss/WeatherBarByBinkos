@@ -1,4 +1,4 @@
-"""Buduje i uruchamia firmware GUI z Arduino_Canvas na komputerze."""
+"""Build and run the firmware GUI on the host with Arduino_Canvas."""
 
 import argparse
 import os
@@ -47,7 +47,7 @@ def check_home(image, name):
     for x in (78, 129, 205, 209):
         assert not ink.crop((x, 0, x + 1, HEIGHT)).getbbox(), (name, x)
     if name == "standard-day":
-        # Zegar, ikona, temperatura i małe napisy muszą zawierać odcienie pośrednie.
+        # Check for intermediate shades in the clock, icon, temperature and small labels.
         for region in ((5, 24, 77, 48), (80, 14, 128, 62), (141, 15, 179, 40),
                        (20, 54, 75, 68), (227, 32, 281, 46)):
             assert len(image.crop(region).getcolors(512) or []) >= 8, region

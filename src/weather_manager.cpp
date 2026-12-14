@@ -5,10 +5,10 @@
 #include <math.h>
 #include <time.h>
 
-#include "Configs/weather_ca.h"
-#include "Configs/weather_config.h"
+#include "configs/weather_ca.h"
+#include "configs/weather_config.h"
 #include "weather_manager.h"
-#include "Configs/debug_config.h"
+#include "configs/debug_config.h"
 
 namespace weatherManager
 {
@@ -418,7 +418,7 @@ bool fetchWeather(WeatherData &candidate)
 
     response.bytesReceived = 0;
     response.tooLarge = false;
-    // Strumień HTTPClient dekoduje chunked; czekamy na kolejne fragmenty TLS.
+    // HTTPClient decodes chunked responses. More TLS fragments may still arrive.
     WiFiClient &body = http.getStream();
     const uint32_t bodyStartedAt = millis();
     uint32_t lastBodyByteAt = bodyStartedAt;
@@ -532,7 +532,7 @@ bool fetchWeather(WeatherData &candidate)
     filter["daily"]["sunrise"] = true;
     filter["daily"]["sunset"] = true;
 
-    // Klucze są odczytywane bez kopiowania z modyfikowalnego bufora odpowiedzi.
+    // The parser reads keys directly from the mutable response buffer.
     constexpr size_t metadata = JSON_OBJECT_SIZE(3) + JSON_OBJECT_SIZE(8) +
         JSON_OBJECT_SIZE(9) + JSON_OBJECT_SIZE(6);
     static_assert(metadata <= weatherConfig::JSON_FILTER_CAPACITY, "JSON filter too small");

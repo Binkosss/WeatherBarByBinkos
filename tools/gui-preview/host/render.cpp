@@ -1,5 +1,5 @@
 #include <cassert>
-#include "Configs/ui_config.h"
+#include "configs/ui_config.h"
 #include "gui.h"
 #include "screens/forecast.h"
 #include "weather_manager.h"
@@ -185,7 +185,7 @@ void checkRestore(uint16_t *frame)
 void checkHome(uint16_t *frame)
 {
     using buttonManager::Gesture;
-    // Zmiana minuty nie może wyczyścić reszty ekranu.
+    // A minute change must preserve the rest of the screen.
     uint16_t before[284 * 76];
     memcpy(before, frame, sizeof(before));
     frame[0] ^= 1;

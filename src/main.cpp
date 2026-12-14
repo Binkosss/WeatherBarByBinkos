@@ -1,9 +1,9 @@
 #include <Arduino.h>
 #include <Arduino_GFX_Library.h>
 #include "button_manager.h"
-#include "Configs/debug_config.h"
+#include "configs/debug_config.h"
 #include "gui.h"
-#include "Configs/hardware_config.h"
+#include "configs/hardware_config.h"
 #include "settings_manager.h"
 #include "time_manager.h"
 #include "weather_manager.h"
@@ -62,7 +62,7 @@ void setup()
         return;
     }
 
-    // Przy ips=true biblioteka włącza inwersję; ten tryb przywraca kolory palety.
+    // Undo the inversion enabled by ips=true to restore the palette.
     display.invertDisplay(true);
     setBrightness(gui::brightnessPercent());
     displayReady = true;

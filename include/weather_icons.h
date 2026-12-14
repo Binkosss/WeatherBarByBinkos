@@ -1,8 +1,8 @@
 #pragma once
 #include <Arduino.h>
 
-// Meteocons SVG Static 0.1.0, styl flat, MIT; assets/meteocons-flat/LICENSE.
-// Każdy piksel jest wartością RGB565 w naturalnej kolejności bajtów RP2040.
+// 48 px icons adapted from Meteocons SVG Static 0.1.0 by Bas Milius (MIT, assets/meteocons-flat/LICENSE).
+// RGB565 pixels use the native byte order of the RP2040.
 namespace weatherIcons
 {
 struct IconSet

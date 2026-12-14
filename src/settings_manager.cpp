@@ -1,10 +1,10 @@
 #include <Arduino.h>
 #include <EEPROM.h>
 
-#include "Configs/debug_config.h"
+#include "configs/debug_config.h"
 #include "settings_manager.h"
 #include "gui.h"
-#include "Configs/ui_config.h"
+#include "configs/ui_config.h"
 
 namespace settingsManager
 {

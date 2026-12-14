@@ -3,8 +3,8 @@
 #include <time.h>
 
 #include "time_manager.h"
-#include "Configs/debug_config.h"
-#include "Configs/weather_config.h"
+#include "configs/debug_config.h"
+#include "configs/weather_config.h"
 
 namespace timeManager
 {
@@ -22,7 +22,7 @@ bool wasConnected = false;
 
 void begin()
 {
-    // Reguła POSIX obejmuje zmianę czasu w ostatnie niedziele marca i października.
+    // The POSIX rule switches clocks on the last Sundays of March and October.
     setenv("TZ", "CET-1CEST,M3.5.0/2,M10.5.0/3", 1);
     tzset();
 #if DEBUG_NTP

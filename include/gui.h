@@ -2,11 +2,11 @@
 
 #include <Arduino_GFX_Library.h>
 #include "button_manager.h"
-#include "Configs/debug_config.h"
+#include "configs/debug_config.h"
 
 namespace gui
 {
-// Wartości zapisane w EEPROM są niezależne od kolejności nawigacji.
+// EEPROM IDs must remain stable when navigation order changes.
 enum class ScreenId : uint8_t
 {
     Home = 0,
