@@ -9,7 +9,7 @@ WeatherBar jest niewielkim urządzeniem biurkowym (Desk Buddy), które stale pok
 
 Podglądy powstają z kodu interfejsu w rozdzielczości 284 × 76 px. Czytelność należy sprawdzić na fizycznym LCD.
 
-Przed implementacją należy przeczytać `AGENTS.md` i `.specify/memory/constitution.md`. Kod C++ ma być prosty, w stylu Allman, z opisowymi nazwami angielskimi i polskimi komentarzami. Nie wprowadzać zbędnych klas, frameworków GUI, wielowątkowości ani dodatkowych zależności. Nie zmieniać działającego LCD, Wi-Fi, NTP i API poza zakresem koniecznym do realizacji danego etapu.
+Obowiązują [standardy projektu](../.specify/memory/constitution.md). Interfejs korzysta z istniejącej biblioteki graficznej bez dodatkowego frameworka GUI. Zmiany w obsłudze LCD, Wi-Fi, NTP i API ograniczamy do zakresu koniecznego do realizacji danego etapu.
 
 ## 2. Sprzęt
 
